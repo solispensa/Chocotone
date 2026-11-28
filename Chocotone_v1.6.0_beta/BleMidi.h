@@ -25,6 +25,7 @@ void sendMidiToServer(byte* data, size_t length);
 // Utilities
 void clearBLEBonds();
 void checkForSysex();
+void handleUsbMidiRx(); // Drain incoming USB MIDI packets & sync preset/effect state
 void requestPresetState();
 void applySpmStateToButtons();  // Apply received SPM state to button toggles
 void applyGp5StateToButtons();  // Apply received GP5 state to button toggles

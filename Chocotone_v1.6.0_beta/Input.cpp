@@ -7,6 +7,7 @@
 #include "SysexScrollData.h"
 #include "UI_Display.h"
 #include "WebInterface.h"
+#include <BLEDevice.h>
 
 // Debug logging helper - only prints when DEBUG_INPUT is defined
 #ifdef DEBUG_INPUT
@@ -812,6 +813,12 @@ void loop_presetMode() {
         buttonConsumed[i] =
             false; // Allow button to trigger again after release
         updateLeds();
+        // Refresh TFT Studio HUD pill cards on release of momentary buttons
+        if ((oledConfig.type == TFT_128X128 || oledConfig.type == TFT_128X160) &&
+            oledConfig.main.showColorStrips && oledConfig.main.stripStyle == 1 &&
+            buttonConfigs[currentPreset][i].ledMode == LED_MOMENTARY) {
+          pendingDisplayUpdate = true;
+        }
       }
     }
 
@@ -1205,8 +1212,14 @@ void handleMenuSelection() {
         toggleBleConfigMode(); // Turn on config mode
 #endif
       } else if (systemConfig.bleMode == MIDI_USB_ONLY) {
-        // From USB mode, enter EDIT mode
-        toggleBleConfigMode(); // Turn on config mode
+        // From USB mode: only enter BLE EDIT mode if BLE was already initialized at boot;
+        // otherwise cycle directly to CLIENT mode (which will initialize BLE after Save & Exit reboot)
+        if (BLEDevice::getInitialized()) {
+          toggleBleConfigMode();
+        } else {
+          systemConfig.bleMode = BLE_CLIENT_ONLY;
+          bleModeChanged = true;
+        }
       } else {
         // Any other mode, go to CLIENT
         systemConfig.bleMode = BLE_CLIENT_ONLY;

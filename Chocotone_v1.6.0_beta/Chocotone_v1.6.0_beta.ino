@@ -225,8 +225,12 @@ void setup() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   // Only enable Native USB TinyUSB stack when in USB MIDI mode (or if Serial is USB CDC)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
-    USB.begin();
+    USB.productName(strlen(systemConfig.bleDeviceName) > 0
+                        ? systemConfig.bleDeviceName
+                        : "Chocotone MIDI");
+    USB.manufacturerName("Chocotone");
     usbMidi.begin();
+    USB.begin();
   }
 #endif
 
@@ -557,6 +561,7 @@ void loop() {
   // Skip BLE operations when WiFi is on (already paused)
   if (!isWifiOn) {
     handleBleConnection();
+    handleUsbMidiRx();
     checkForSysex();
 
     // Apply SPM effect state to buttons if received and sync enabled
@@ -607,7 +612,8 @@ void loop() {
     static unsigned long lastPeriodicDisplayUpdate = 0;
     if (systemConfig.batteryAdcPin > 0 ||
         systemConfig.bleMode == BLE_CLIENT_ONLY ||
-        systemConfig.bleMode == BLE_DUAL_MODE) {
+        systemConfig.bleMode == BLE_DUAL_MODE ||
+        systemConfig.bleMode == MIDI_USB_ONLY) {
       unsigned long now = millis();
       if (now - lastPeriodicDisplayUpdate >= 5000) {
         lastPeriodicDisplayUpdate = now;

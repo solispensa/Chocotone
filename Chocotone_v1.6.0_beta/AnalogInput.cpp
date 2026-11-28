@@ -109,11 +109,31 @@ void triggerAnalogActions(AnalogInputConfig &cfg, int value, int velocity) {
     case CC:
       sendMidiCC(msg.channel, msg.data1, outVal);
       break;
-    case NOTE_ON: // Piezo triggers Note On
+    case PC:
+      sendMidiPC(msg.channel, outVal);
+      break;
+    case NOTE_ON:
+    case NOTE_MOMENTARY:
       if (cfg.inputMode == AIN_MODE_PIEZO) {
         sendMidiNoteOn(msg.channel, msg.data1, outVal);
         // Immediate Note Off (one-shot drum trigger)
         sendMidiNoteOff(msg.channel, msg.data1, 0);
+      } else if (cfg.inputMode == AIN_MODE_SWITCH) {
+        if (outVal > 0) {
+          sendMidiNoteOn(msg.channel, msg.data1, 127);
+        } else {
+          sendMidiNoteOff(msg.channel, msg.data1, 0);
+        }
+      } else {
+        sendMidiNoteOn(msg.channel, msg.data1, outVal);
+      }
+      break;
+    case NOTE_OFF:
+      sendMidiNoteOff(msg.channel, msg.data1, outVal);
+      break;
+    case SYSEX:
+      if (msg.sysex.length > 0 && msg.sysex.length <= 48) {
+        sendSysex(msg.sysex.data, msg.sysex.length);
       }
       break;
     case SYSEX_SCROLL: {

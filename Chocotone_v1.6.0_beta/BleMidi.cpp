@@ -13,6 +13,7 @@
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 #include <USB.h>
 #include <USBMIDI.h>
+#include "class/midi/midi_device.h"
 extern USBMIDI usbMidi; // Defined in .ino
 #endif
 
@@ -291,6 +292,11 @@ void setup_ble_config_server() {
 // When entering: stops scanning, disconnects, restarts advertising
 // When exiting: resumes normal operations
 void toggleBleConfigMode() {
+  if (!BLEDevice::getInitialized()) {
+    Serial.println("BLE Config Mode unavailable: BLE is not initialized (USB MIDI mode active)");
+    bleConfigMode = false;
+    return;
+  }
   bleConfigMode = !bleConfigMode;
 
   if (bleConfigMode) {
@@ -526,6 +532,9 @@ void sendMidiNoteOn(byte ch, byte n, byte v) {
   // same TinyUSB stack and interleaving causes MIDI endpoint blocking
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!tud_midi_mounted()) {
+      return;
+    }
     Serial.printf("→ USB: Note On Ch%d N%d V%d\n", ch, n, v);
     usbMidi.noteOn(n, v, ch);
     yield();
@@ -563,6 +572,9 @@ void sendMidiNoteOff(byte ch, byte n, byte v) {
   // USB MIDI: Send via USB
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!tud_midi_mounted()) {
+      return;
+    }
     Serial.printf("→ USB: Note Off Ch%d N%d V%d\n", ch, n, v);
     usbMidi.noteOff(n, v, ch);
     yield();
@@ -595,6 +607,9 @@ void sendMidiCC(byte ch, byte n, byte v) {
   // USB MIDI: Send via USB
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!tud_midi_mounted()) {
+      return;
+    }
     Serial.printf("→ USB: CC Ch%d N%d V%d\n", ch, n, v);
     usbMidi.controlChange(n, v, ch);
     yield();
@@ -627,6 +642,9 @@ void sendMidiPC(byte ch, byte n) {
   // USB MIDI: Send via USB
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!tud_midi_mounted()) {
+      return;
+    }
     Serial.printf("→ USB: PC Ch%d P%d\n", ch, n);
     usbMidi.programChange(n, ch);
     yield();
@@ -651,11 +669,6 @@ void sendMidiPC(byte ch, byte n) {
 }
 
 void sendDelayTime(int delayMs) {
-  if (!clientConnected || !pRemoteCharacteristic) {
-    Serial.println("! SPM not connected - cannot send delay time");
-    return;
-  }
-
   // Constrain to valid range (20-1000ms)
   delayMs = constrain(delayMs, 20, 1000);
 
@@ -675,6 +688,22 @@ void sendDelayTime(int delayMs) {
   uint8_t sysex[38];
   for (int i = 0; i < 38; i++) {
     sysex[i] = pgm_read_byte(&DELAY_TIME_LOOKUP[closestIdx].data[i]);
+  }
+
+  int actualDelay = pgm_read_word(&DELAY_TIME_LOOKUP[closestIdx].delayMs);
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    sendSysex(sysex, 38);
+    Serial.printf("→ USB: Delay Time = %dms (requested: %dms)\n", actualDelay,
+                  delayMs);
+    return;
+  }
+#endif
+
+  if (!clientConnected || !pRemoteCharacteristic) {
+    Serial.println("! SPM not connected - cannot send delay time");
+    return;
   }
 
   // DEBUG: Print the SysEx we're about to send
@@ -699,18 +728,33 @@ void sendDelayTime(int delayMs) {
 
   pRemoteCharacteristic->writeValue(blePacket, 40, false);
 
-  int actualDelay = pgm_read_word(&DELAY_TIME_LOOKUP[closestIdx].delayMs);
   Serial.printf("→ SPM: Delay Time = %dms (requested: %dms)\n", actualDelay,
                 delayMs);
 }
 
 void sendSysex(const uint8_t *data, size_t length) {
-  // USB MIDI: Send via USB
+  if (data == nullptr || length == 0) {
+    return;
+  }
+  // USB MIDI: Send via TinyUSB MIDI stream writer (packs 3 bytes per 4-byte
+  // USB-MIDI Event Packet using spec-compliant CIN 0x04 / 0x05 / 0x06 / 0x07)
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
-    Serial.printf("→ USB: SysEx (%d bytes)\n", length);
-    for (size_t i = 0; i < length; i++) {
-      usbMidi.write(data[i]);
+    if (!tud_midi_mounted()) {
+      return;
+    }
+    Serial.printf("→ USB: SysEx (%d bytes)\n", (int)length);
+    size_t sent = 0;
+    unsigned long startMs = millis();
+    while (sent < length && (millis() - startMs < 50)) {
+      uint32_t written =
+          tud_midi_stream_write(0, data + sent, (uint32_t)(length - sent));
+      if (written > 0) {
+        sent += written;
+      } else {
+        yield();
+        delayMicroseconds(250);
+      }
     }
     yield();
     return;
@@ -1124,6 +1168,63 @@ void checkForSysex() {
     sysexReceived = false;
     processBufferedSysex();
   }
+}
+
+void handleUsbMidiRx() {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (systemConfig.bleMode != MIDI_USB_ONLY || !tud_midi_mounted()) {
+    return;
+  }
+  midiEventPacket_t rxPkt;
+  bool uiDirty = false;
+  int packetsRead = 0;
+  // Drain up to 32 packets per loop iteration so host OUT endpoint never stalls
+  while (packetsRead < 32 && usbMidi.readPacket(&rxPkt)) {
+    packetsRead++;
+    uint8_t cin = rxPkt.header & 0x0F;
+    uint8_t status = rxPkt.byte1 & 0xF0;
+    uint8_t msgCh = (rxPkt.byte1 & 0x0F) + 1;
+    uint8_t d1 = rxPkt.byte2;
+    uint8_t d2 = rxPkt.byte3;
+
+    // 1. Incoming Program Change (0..3) on configured MIDI channel switches Chocotone Preset 1..4
+    if (cin == MIDI_CIN_PROGRAM_CHANGE || status == 0xC0) {
+      if (msgCh == systemConfig.midiChannel && d1 < presetCount && d1 < CHOCO_MAX_PRESETS) {
+        if (currentPreset != d1) {
+          currentPreset = d1;
+          usbMidiLedUpdatePending = true;
+          uiDirty = true;
+          Serial.printf("← USB MIDI: Switched to Preset P%d via PC#%d\n", currentPreset + 1, d1);
+        }
+      }
+    }
+    // 2. Incoming Control Change syncs matching toggle button state on the active preset
+    else if (cin == MIDI_CIN_CONTROL_CHANGE || status == 0xB0) {
+      for (int b = 0; b < systemConfig.buttonCount; b++) {
+        ButtonConfig &btn = buttonConfigs[currentPreset][b];
+        if (btn.ledMode != LED_TOGGLE) continue;
+        for (int m = 0; m < btn.messageCount; m++) {
+          const ActionMessage &msg = btn.messages[m];
+          if ((msg.action == ACTION_PRESS || msg.action == ACTION_2ND_PRESS) &&
+              msg.type == CC && msg.channel == msgCh && msg.data1 == d1) {
+            bool newState = (d2 >= 64);
+            if (ledToggleState[b] != newState) {
+              ledToggleState[b] = newState;
+              if (hasAction(btn, ACTION_2ND_PRESS)) {
+                btn.isAlternate = newState;
+              }
+              uiDirty = true;
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (uiDirty) {
+    pendingDisplayUpdate = true;
+  }
+#endif
 }
 
 void handleBleConnection() {

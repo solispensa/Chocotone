@@ -23,6 +23,10 @@
 #include <Fonts/Picopixel.h>
 #include <Fonts/TomThumb.h>
 
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+#include "class/midi/midi_device.h"
+#endif
+
 // Color abstraction
 #define DISPLAY_WHITE                                                          \
   ((oledConfig.type == TFT_128X128 || oledConfig.type == TFT_128X160)          \
@@ -984,7 +988,14 @@ void displayOLED() {
 
       if (systemConfig.bleMode == MIDI_USB_ONLY) {
         snprintf(statusLine, sizeof(statusLine), "USB MIDI");
-        if (modernHud) statusColor = rgbTo565(167, 139, 250); // Violet
+        if (modernHud) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+          statusColor = tud_midi_mounted() ? rgbTo565(34, 197, 94)    // Emerald green when USB host mounted
+                                           : rgbTo565(167, 139, 250); // Violet when waiting for USB host
+#else
+          statusColor = rgbTo565(167, 139, 250);
+#endif
+        }
       } else {
         const char *bleMode =
             bleConfigMode                             ? "EDIT"
@@ -2242,32 +2253,18 @@ void updateLeds() {
 
   // Only call strip.show() if something actually changed
   if (needsUpdate) {
-    // USB MIDI mode: Only update LEDs on preset change to avoid RMT/USB
-    // conflict
-#if defined(CONFIG_IDF_TARGET_ESP32S3)
-    if (systemConfig.bleMode == MIDI_USB_ONLY) {
-      if (usbMidiLedUpdatePending) {
-        yield();
-        strip.show();
-        yield();
-        usbMidiLedUpdatePending = false; // Reset flag after update
-      }
-      // Skip show() if not pending - LEDs only change on preset change in USB
-      // mode
-    } else {
-      yield(); // Give WiFi stack time before LED update
-      strip.show();
-      yield(); // Give WiFi stack time after LED update
-    }
-#else
     yield(); // Give WiFi stack time before LED update
     strip.show();
     yield(); // Give WiFi stack time after LED update
-#endif
   }
 }
 
 void updateIndividualLed(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    return; // LEDs disabled in USB MIDI mode (RMT/USB hardware conflict)
+  }
+#endif
   if (index >= strip.numPixels())
     return;
   strip.setPixelColor(index, strip.Color(r, g, b));
@@ -2275,6 +2272,11 @@ void updateIndividualLed(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void blinkAllLeds() {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    return; // LEDs disabled in USB MIDI mode (RMT/USB hardware conflict)
+  }
+#endif
   uint16_t numPixels = strip.numPixels();
   if (numPixels == 0)
     return;
@@ -2302,6 +2304,11 @@ void blinkAllLeds() {
 }
 
 void blinkTapButton(int buttonIndex) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    return; // LEDs disabled in USB MIDI mode (RMT/USB hardware conflict)
+  }
+#endif
   // Blink only the tap tempo button's LED using configurable brightness
   uint8_t lpb = systemConfig.ledsPerButton;
   if (lpb < 1)
