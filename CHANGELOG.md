@@ -2,6 +2,43 @@
 
 All notable changes to the Chocotone MIDI Controller project will be documented in this file.
 
+## [v1.6.0-beta] - 2026-11-28
+
+### Added
+- **TFT Modern Studio HUD (`modernHud` & `stripStyle`)**:
+  - **Filled Color Pill Cards** on `128x128` and `128x160` SPI TFT displays showing live active/bypass footswitch state with automatic contrast text color (black on bright pills, crisp white/slate on dark pills) and proportional analog progress bars.
+  - **Studio HUD Preset Banner** with rounded border, **Preset Bank Badge (`P1`–`P4`)**, pulsing beat dot indicator next to BPM, and color-coded connection status pill (`Synced` in emerald green, `Scanning` in cyan, `USB MIDI` in violet, `EDIT` in amber).
+  - **One-Click "✨ Studio HUD Layout" Preset** in the Web Editor to automatically arrange `128x128` and `128x160` TFT screens.
+- **8 Built-In `Adafruit_GFX` Font Styles (`fontStyle 0..7`)**:
+  - `0: Classic Pixel (5x7)` (`glcdfont`)
+  - `1: Modern Sans Bold` (`FreeSansBold 9pt/12pt/18pt`)
+  - `2: Clean Sans Regular` (`FreeSans 9pt/12pt/18pt`)
+  - `3: Studio Mono Bold` (`FreeMonoBold 9pt/12pt/18pt`)
+  - `4: Classic Serif Bold` (`FreeSerifBold 9pt/12pt/18pt`)
+  - `5: Cyber Oblique` (`FreeSansBoldOblique 9pt/12pt/18pt`)
+  - `6: Sci-Fi Vector` (`Org_01`)
+  - `7: Micro Pixel` (`TomThumb` / `Picopixel`)
+  - Supported across the **Main Screen**, **Tap Tempo Screen** (with hero BPM scaling up to size 5), and **Button Name Overlay** (with rounded purple Studio HUD modal card).
+- **1:1 Pixel-Exact `Adafruit_GFX` Display Preview in Editor (`chocotone_midi_editor_v1.6_beta.html`)**:
+  - Extracted the actual C++ bitmap and glyph tables for all 19 `Adafruit_GFX` fonts + full ASCII `glcdfont.c` directly into the Web Editor and implemented the exact `Adafruit_GFX::getTextBounds()` and `drawChar()` bit-unpacking engine on the HTML5 canvas.
+  - Every character, pill height, banner box, and alignment offset in the Web Editor matches the real TFT/OLED screen pixel-for-pixel.
+- **Battery Percentage (`%`) Option**:
+  - New `%` checkbox on the **🔋 Battery** card in the Web Editor (`showBatteryPercent`, stored in bit `0x10` of `batteryScale` for 100% NVS struct compatibility).
+  - Displays live battery percentage right beside the battery icon on both TFT and OLED displays, plus automatic status pill compaction (`BLE:CLI Sync` / `BLE:CLI Scan`) when the status badge and battery icon share the same row.
+- **Redesigned Studio Web Editor (`chocotone_midi_editor_v1.6_beta.html`)**:
+  - Dense two-column studio layout with **Whole-Preset Copy & Paste** (`Copy Preset` / `Paste Preset`), inline `Btn Sz` slider, and unified USB/BLE connection toolbar.
+- **ESP32-S3 Hardware Pin Protection & NVS Migration**:
+  - Automatic runtime guard in `Storage.cpp`, `Chocotone_v1.6.0_beta.ino`, and `WebInterface.cpp` that detects Classic ESP32 pins or reserved SPI Flash/Octal PSRAM GPIOs (`26..37`) in NVS or uploaded JSON configs and remaps them to safe ESP32-S3 pins so the S3 never freezes on boot or config upload.
+
+### Fixed
+- **Tap Tempo & Menu Sliders on TFT**: Removed hardcoded coordinate overwrites in `displayTapTempoMode()` and `displayMenu()` on `128x128` / `128x160` TFT displays so every slider in the Web Editor controls the physical screen 1:1.
+- **Tap Tempo Right-Edge Clipping**: Dynamically right-aligned `LOCK`/`LOCKED`, `TAP`, and `<ms>ms` using measured `getTextBounds()` widths instead of fixed X offsets.
+- **Editor Zero-Value Slider Snap-Back**: Replaced falsy `||` fallbacks with explicit `!== undefined` checks so setting any Y coordinate or alignment to `0` no longer snaps back to defaults.
+- **ESP32-S3 Config Upload Stability**: Added `BLEDevice::getInitialized()` and runtime `psramFound()` guards, conditional `USB.begin()` only in `MIDI_USB_ONLY` mode, and split-chunk `SAVE_OK` detection in the Web Editor.
+- **25+ v1.5 Beta Audit Fixes**: Fixed GP5 CRC/Heap leaks, Tap Tempo Division-by-Zero guard, `MAX_BUTTONS` bounds checks, `analogInputs` JSON export/import round-trip parity, and `MENU_TOGGLE` / `MENU_UP` / `MENU_DOWN` / `MENU_ENTER` serialization.
+
+---
+
 ## [v1.5.0-beta-patch-2] - 2026-02-10
 
 ### Added

@@ -165,9 +165,9 @@ If the web installer doesn't work, you can use Arduino IDE:
 
 4. Download the [Chocotone source code](https://github.com/solispensa/Chocotone)
 
-5. Open `Chocotone/Chocotone.ino` in Arduino IDE
+5. Open `Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino` in Arduino IDE (Recommended latest release!)
 
-6. Select your board: **Tools → Board → ESP32 Dev Module**
+6. Select your board: **Tools → Board → ESP32 Dev Module** (or **ESP32S3 Dev Module** for S3)
 
 7. Select your port: **Tools → Port → COM# (your ESP32)**
 
@@ -186,12 +186,12 @@ You should see:
 - Button labels
 - Connection status
 
-### 2. Open the Chocotone Editor
+### 2. Open the Chocotone Editor (v1.6 Beta Recommended)
 
 1. Keep your ESP32 **connected via USB** to your computer
-2. Open the **[Chocotone Editor](https://solispensa.github.io/Chocotone/chocotone_midi_editor.html)** in Chrome, Edge, or Brave
-3. Click **Connect USB** and select your ESP32 from the list
-4. Click **Read Config** to load the current configuration
+2. Open the **[Chocotone Editor v1.6 Beta](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.6_beta.html)** in Chrome, Edge, or Brave *(pair v1.6 firmware with the v1.6 editor!)*
+3. Click **Connect USB/BT** and select your ESP32 from the list
+4. Click **Read Device** to load the current configuration
 
 ### 3. Configure Your Controller
 
