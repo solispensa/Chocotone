@@ -1,15 +1,24 @@
 {
   "name": "Chocotone MIDI Controller",
-  "version": "1.5.0-beta",
+  "version": "1.6.0-beta",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32",
       "parts": [
-        {
-          "path": "firmware/chocotone.bin",
-          "offset": 0
-        }
+        { "path": "firmware/bootloader_esp32.bin", "offset": 4096 },
+        { "path": "firmware/partitions_esp32.bin", "offset": 32768 },
+        { "path": "firmware/boot_app0.bin", "offset": 57344 },
+        { "path": "firmware/chocotone_v1.6.0-beta_esp32.bin", "offset": 65536 }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "firmware/bootloader_esp32s3.bin", "offset": 0 },
+        { "path": "firmware/partitions_esp32s3.bin", "offset": 32768 },
+        { "path": "firmware/boot_app0.bin", "offset": 57344 },
+        { "path": "firmware/chocotone_v1.6.0-beta_esp32s3.bin", "offset": 65536 }
       ]
     }
   ]

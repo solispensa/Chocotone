@@ -1,14 +1,30 @@
 {
-    "latest": "1.5.0-beta",
+    "latest": "1.6.0-beta",
     "versions": [
         {
-            "version": "1.4.0",
-            "file": "chocotone_v1.4.0.bin"
+            "version": "1.6.0-beta",
+            "file": "chocotone_v1.6.0-beta_esp32.bin",
+            "file_s3": "chocotone_v1.6.0-beta_esp32s3.bin",
+            "label": "Recommended - Studio HUD, 8 Fonts, Battery % & S3 Support",
+            "editor": "../chocotone_midi_editor_v1.6_beta.html",
+            "editorLabel": "Open Chocotone Editor v1.6 Beta",
+            "chips": ["ESP32", "ESP32-S3"]
         },
         {
             "version": "1.5.0-beta",
             "file": "chocotone_v1.5.0-beta.bin",
-            "label": "Latest - buttons and knobs"
+            "label": "Buttons, Analog Inputs & TFT Stripes",
+            "editor": "../chocotone_midi_editor_v1.5_beta.html",
+            "editorLabel": "Open Chocotone Editor v1.5 Beta",
+            "chips": ["ESP32"]
+        },
+        {
+            "version": "1.4.0",
+            "file": "chocotone_v1.4.0.bin",
+            "label": "Stable Legacy (Classic ESP32)",
+            "editor": "../chocotone_midi_editor.html",
+            "editorLabel": "Open Chocotone Editor v1.4",
+            "chips": ["ESP32"]
         }
     ]
 }

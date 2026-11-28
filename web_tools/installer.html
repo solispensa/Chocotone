@@ -454,7 +454,9 @@
         <!-- INSTALL CARD -->
         <div class="section install-card">
             <h2>Install Firmware</h2>
-            <p>Connect your ESP32 board via USB and click the button below.</p>
+            <p>Connect your <strong>ESP32</strong> or <strong>ESP32-S3</strong> board via USB and click the button below.<br>
+                <span style="font-size:0.82rem;color:#9ca3af">The installer automatically detects whether your board is a Classic ESP32 or ESP32-S3.</span>
+            </p>
 
             <!-- Version Selector -->
             <div class="version-selector">
@@ -462,10 +464,15 @@
                 <select id="version-select">
                     <option value="loading">Loading...</option>
                 </select>
-                <span class="version-badge" id="latest-badge" style="display: none;">Latest</span>
+                <span class="version-badge" id="latest-badge" style="display: none;">Recommended</span>
             </div>
 
-            <esp-web-install-button id="install-button" manifest="manifest.json">
+            <div id="chip-support-badges" style="display:flex;justify-content:center;gap:8px;margin-bottom:20px;flex-wrap:wrap">
+                <span style="background:rgba(143,253,255,0.12);border:1px solid rgba(143,253,255,0.4);color:var(--cyan);padding:3px 10px;border-radius:999px;font-size:0.75rem;font-weight:600">✔ Classic ESP32</span>
+                <span id="s3-support-badge" style="background:rgba(140,129,223,0.15);border:1px solid rgba(140,129,223,0.5);color:var(--acc);padding:3px 10px;border-radius:999px;font-size:0.75rem;font-weight:600">✔ ESP32-S3 (Native USB &amp; TFT)</span>
+            </div>
+
+            <esp-web-install-button id="install-button" manifest="../manifest.json">
                 <button slot="activate">🚀 Install Chocotone</button>
                 <span slot="unsupported">
                     <div class="browser-warning">
@@ -481,6 +488,15 @@
                     </div>
                 </span>
             </esp-web-install-button>
+
+            <!-- Next Step: Matching Web Editor Callout -->
+            <div style="margin-top:26px;padding:16px;background:rgba(140,129,223,0.08);border:1px solid rgba(140,129,223,0.35);border-radius:10px;text-align:center">
+                <div style="font-size:0.8rem;text-transform:uppercase;letter-spacing:1px;color:var(--cyan);font-weight:700;margin-bottom:6px">🎛️ Step 2: Configure Your Controller</div>
+                <p style="font-size:0.85rem;color:var(--mint);margin-bottom:12px">After flashing, open the matching Web Editor to configure your buttons, LEDs, Analog Inputs, and TFT Studio HUD:</p>
+                <a href="../chocotone_midi_editor_v1.6_beta.html" id="matching-editor-link" class="btn" style="background:var(--acc);color:#fff;font-size:0.95rem;padding:11px 22px">
+                    <span>✨</span> <span id="matching-editor-text">Open Chocotone Editor v1.6 Beta (Recommended)</span>
+                </a>
+            </div>
         </div>
 
 
@@ -559,11 +575,16 @@
 
         <!-- DOWNLOAD -->
         <div class="section download-section">
-            <h3>📥 Manual Download</h3>
-            <p>Flash manually with esptool?</p>
-            <a href="#" id="download-link" download class="btn secondary">
-                <span>⬇️</span> <span id="download-text">Download .bin</span>
-            </a>
+            <h3>📥 Manual Binary Download</h3>
+            <p>Prefer flashing manually with <code>esptool.py</code> (at offset <code>0x10000</code>)?</p>
+            <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">
+                <a href="#" id="download-link" download class="btn secondary">
+                    <span>⬇️</span> <span id="download-text">Download ESP32 .bin</span>
+                </a>
+                <a href="#" id="download-link-s3" download class="btn secondary" style="display:none;border-color:rgba(140,129,223,0.5)">
+                    <span>⬇️</span> <span id="download-text-s3">Download ESP32-S3 .bin</span>
+                </a>
+            </div>
         </div>
 
         <!-- FOOTER -->
@@ -634,22 +655,46 @@
             }
         }
 
+        function resolveFirmwareUrl(filename) {
+            return new URL(filename, new URL(FIRMWARE_BASE, window.location.href).href).href;
+        }
+
         function updateManifest(version) {
             const firmware = firmwareData?.versions.find(v => v.version === version);
-            // Use the file from index.json, or fallback to standard naming
-            const filename = firmware?.file || `chocotone_v${version}.bin`;
+            const esp32AppFile = firmware?.file || `chocotone_v${version}.bin`;
+            const s3AppFile = firmware?.file_s3 || null;
+
+            // Complete multi-part flash layout (bootloader + partitions + boot_app0 + application at 0x10000)
+            // Prevents corrupting the bootloader when flashing raw Arduino application binaries!
+            const builds = [
+                {
+                    chipFamily: "ESP32",
+                    parts: [
+                        { path: resolveFirmwareUrl("bootloader_esp32.bin"), offset: 4096 },
+                        { path: resolveFirmwareUrl("partitions_esp32.bin"), offset: 32768 },
+                        { path: resolveFirmwareUrl("boot_app0.bin"), offset: 57344 },
+                        { path: resolveFirmwareUrl(esp32AppFile), offset: 65536 }
+                    ]
+                }
+            ];
+
+            if (s3AppFile) {
+                builds.push({
+                    chipFamily: "ESP32-S3",
+                    parts: [
+                        { path: resolveFirmwareUrl("bootloader_esp32s3.bin"), offset: 0 },
+                        { path: resolveFirmwareUrl("partitions_esp32s3.bin"), offset: 32768 },
+                        { path: resolveFirmwareUrl("boot_app0.bin"), offset: 57344 },
+                        { path: resolveFirmwareUrl(s3AppFile), offset: 65536 }
+                    ]
+                });
+            }
 
             const manifest = {
                 name: "Chocotone MIDI Controller",
                 version: version,
-                new_install_prompt_erase: true, // Prompt user to wipe
-                builds: [{
-                    chipFamily: "ESP32",
-                    parts: [{
-                        path: new URL(filename, new URL(FIRMWARE_BASE, window.location.href).href).href,
-                        offset: 0
-                    }]
-                }]
+                new_install_prompt_erase: true,
+                builds: builds
             };
 
             const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
@@ -657,17 +702,42 @@
 
             const installButton = document.getElementById('install-button');
             installButton.setAttribute('manifest', manifestUrl);
+
+            // Update S3 chip badge and matching editor callout
+            const s3Badge = document.getElementById('s3-support-badge');
+            if (s3Badge) {
+                s3Badge.style.display = s3AppFile ? 'inline-block' : 'none';
+            }
+            const editorLink = document.getElementById('matching-editor-link');
+            const editorText = document.getElementById('matching-editor-text');
+            if (editorLink && editorText) {
+                editorLink.href = firmware?.editor || '../chocotone_midi_editor_v1.6_beta.html';
+                editorText.textContent = firmware?.editorLabel || `Open Chocotone Editor (v${version})`;
+            }
         }
 
         function updateDownloadLink(version) {
             const firmware = firmwareData?.versions.find(v => v.version === version);
             const filename = firmware?.file || `chocotone_v${version}.bin`;
+            const s3Filename = firmware?.file_s3 || null;
 
             const downloadLink = document.getElementById('download-link');
             const downloadText = document.getElementById('download-text');
 
             downloadLink.href = `${FIRMWARE_BASE}${filename}`;
-            downloadText.textContent = `Download ${filename}`;
+            downloadText.textContent = s3Filename ? `ESP32: ${filename}` : `Download ${filename}`;
+
+            const downloadLinkS3 = document.getElementById('download-link-s3');
+            const downloadTextS3 = document.getElementById('download-text-s3');
+            if (downloadLinkS3 && downloadTextS3) {
+                if (s3Filename) {
+                    downloadLinkS3.style.display = 'inline-flex';
+                    downloadLinkS3.href = `${FIRMWARE_BASE}${s3Filename}`;
+                    downloadTextS3.textContent = `ESP32-S3: ${s3Filename}`;
+                } else {
+                    downloadLinkS3.style.display = 'none';
+                }
+            }
         }
 
         document.getElementById('version-select').addEventListener('change', (e) => {
