@@ -323,9 +323,10 @@ The controller supports **four MIDI modes** (configurable via OLED menu or web i
 - Perfect for live performance with backing track control
 
 ### USB Mode (ESP32-S3 only)
-- Native USB MIDI — your computer sees Chocotone as a class-compliant MIDI device
-- Lowest latency, no Bluetooth needed
-- LEDs are disabled in this mode (RMT hardware conflict with USB)
+- Native USB MIDI — your computer sees Chocotone as a class-compliant MIDI device named after your configured controller name (`"Chocotone"`)
+- Supports Note On/Off, CC, Program Change, Tap Tempo delay SysEx, and multi-packet SysEx Scroll commands (`tud_midi_stream_write`)
+- **Bi-Directional DAW Sync (v1.6)**: Incoming USB MIDI Program Change (`PC 0..3`) switches Chocotone presets `P1..P4`, and incoming `CC` messages sync toggle button states on the active preset
+- **Studio HUD Feedback**: While physical NeoPixel LEDs are disabled in USB mode (due to ESP32-S3 RMT/USB hardware conflict), the **TFT Studio HUD Filled Color Pill Cards** show live active/bypass footswitch colors on screen, and the `USB MIDI` status badge turns **emerald green** when mounted to a computer host!
 
 > [!TIP]
 > Change MIDI mode from the OLED menu: long-press encoder → scroll to "MIDI: [mode]" → press to cycle modes → "Save and Exit" to apply (requires reboot)

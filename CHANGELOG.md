@@ -29,8 +29,17 @@ All notable changes to the Chocotone MIDI Controller project will be documented 
   - Dense two-column studio layout with **Whole-Preset Copy & Paste** (`Copy Preset` / `Paste Preset`), inline `Btn Sz` slider, and unified USB/BLE connection toolbar.
 - **ESP32-S3 Hardware Pin Protection & NVS Migration**:
   - Automatic runtime guard in `Storage.cpp`, `Chocotone_v1.6.0_beta.ino`, and `WebInterface.cpp` that detects Classic ESP32 pins or reserved SPI Flash/Octal PSRAM GPIOs (`26..37`) in NVS or uploaded JSON configs and remaps them to safe ESP32-S3 pins so the S3 never freezes on boot or config upload.
+- **Enhanced Native USB MIDI (ESP32-S3)**:
+  - **Bi-Directional USB MIDI RX (`handleUsbMidiRx`)**: Drains incoming USB MIDI packets from the host so DAW OUT endpoints never stall, and supports remote preset switching (`PC 0..3` → Presets 1–4) plus real-time toggle button state sync from incoming DAW `CC` messages.
+  - **Custom USB Device & Manufacturer Descriptors**: Exposes the user's configured controller name (e.g. `"Chocotone"`) and manufacturer `"Chocotone"` to DAWs instead of `"ESP32S3 Dev Module"`.
+  - **USB Mount Status Feedback**: The TFT Studio HUD `USB MIDI` status pill turns emerald green when mounted to a USB host and violet when waiting for a host.
+  - **Full Analog Action Dispatch**: Added `PC`, `NOTE_MOMENTARY`, `NOTE_OFF`, and `SYSEX` support to analog input zones in `AnalogInput.cpp`.
+- **Upgraded Web Firmware Installer (`web_tools/installer.html`)**:
+  - Automatic chip detection for both **Classic ESP32** and **ESP32-S3** with full 4-part flash manifests (`bootloader`, `partitions`, `boot_app0`, and application at `0x10000`) and direct link to the matching v1.6 Beta Web Editor.
 
 ### Fixed
+- **USB MIDI Multi-Packet SysEx & Tap Tempo**: Replaced byte-by-byte `usbMidi.write()` (`CIN 0x0F`) with TinyUSB's spec-compliant `tud_midi_stream_write()` (`CIN 0x04/0x05/0x06/0x07` 3-byte packet framing with FIFO drain loop), and routed `sendDelayTime()` through `sendSysex()` in `MIDI_USB_ONLY` mode so Tap Tempo and SysEx Scroll work over Native USB MIDI.
+- **Complete RMT / NeoPixel Guards in USB MIDI Mode**: Added `MIDI_USB_ONLY` guards to `blinkTapButton()`, `updateIndividualLed()`, and `blinkAllLeds()`, and added a `BLEDevice::getInitialized()` guard when switching out of `USB` mode in the on-device Menu.
 - **Tap Tempo & Menu Sliders on TFT**: Removed hardcoded coordinate overwrites in `displayTapTempoMode()` and `displayMenu()` on `128x128` / `128x160` TFT displays so every slider in the Web Editor controls the physical screen 1:1.
 - **Tap Tempo Right-Edge Clipping**: Dynamically right-aligned `LOCK`/`LOCKED`, `TAP`, and `<ms>ms` using measured `getTextBounds()` widths instead of fixed X offsets.
 - **Editor Zero-Value Slider Snap-Back**: Replaced falsy `||` fallbacks with explicit `!== undefined` checks so setting any Y coordinate or alignment to `0` no longer snaps back to defaults.
