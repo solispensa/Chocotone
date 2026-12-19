@@ -13,9 +13,9 @@
 [![Arduino](https://img.shields.io/badge/Framework-Arduino-00979D.svg)](https://www.arduino.cc/)
 
 > [!IMPORTANT]
-> ### ✨ **Recommended Release: Chocotone v1.6.0 Beta + Editor v1.6 Beta**
-> For the best experience — including the **TFT Modern Studio HUD**, **8 built-in `Adafruit_GFX` custom font styles**, **1:1 pixel-accurate live display preview**, **battery percentage (`%`) readout**, **whole-preset Copy/Paste**, and **ESP32-S3 hardware pin protection** — please use **[`Chocotone_v1.6.0_beta`](Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino)** paired with the new **[Chocotone MIDI Editor v1.6 Beta](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.6_beta.html)**!
-> *(Always match your firmware version with its corresponding editor: v1.6 firmware ↔ v1.6 editor).*
+> ### ✨ **Recommended Release: Chocotone v1.6.0 Beta + Chocotone Studio Web Editor (v1.6)**
+> For the best experience — including **Direct USB-C Host MIDI** for Sonicake Pocket Master & Valeton GP-5 (ESP32-S3), **TFT Modern Studio HUD**, **8 built-in `Adafruit_GFX` custom font styles**, **1:1 pixel-accurate live display preview**, **battery percentage (`%`) readout**, **whole-preset Copy/Paste**, and **ESP32-S3 hardware pin protection** — use **[`Chocotone_v1.6.0_beta`](Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino)** paired with the canonical **[Chocotone MIDI Editor](https://solispensa.github.io/Chocotone/chocotone_midi_editor.html)**!
+> *(Running older firmware? Legacy editors remain available in the table below).*
 
 > 🎸 **Join our community!** Get help, share your build, and connect with other makers in our [Facebook Group](https://www.facebook.com/groups/1950814575859830/)
 
@@ -25,16 +25,16 @@
 
 ## 🚀 Easy Install & Web Configuration
 
-**New to ESP32?** Use our web-based installer to flash the firmware directly from your browser, then open the **v1.6 Beta Web Editor** to configure your controller via USB, Bluetooth, or WiFi!
+**New to ESP32?** Use our web-based installer to flash the firmware directly from your browser, then open the **Chocotone Web Editor** to configure your controller via USB, Bluetooth, or WiFi!
 
-### [🎛️ Open Chocotone Editor v1.6 Beta (Recommended)](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.6_beta.html) | [🚀 Open Web Installer](https://solispensa.github.io/Chocotone/web_tools/installer.html) | [📘 Beginner's Guide](docs/BEGINNER_GUIDE.md)
+### [🎛️ Open Chocotone MIDI Editor (v1.6)](https://solispensa.github.io/Chocotone/chocotone_midi_editor.html) | [🚀 Open Web Installer](https://solispensa.github.io/Chocotone/web_tools/installer.html) | [📘 Beginner's Guide](docs/BEGINNER_GUIDE.md)
 
 | Tool / Version | Link & Description |
 |---|---|
-| ⭐ **Chocotone Editor v1.6 Beta (Recommended)** | 🎛️ **[Open Editor v1.6 Beta](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.6_beta.html)** — Pair with **`Chocotone_v1.6.0_beta`** firmware. Features 1:1 pixel-exact TFT/OLED preview, 8 custom font families, Studio HUD pill cards, battery `%` readout, and Preset Copy/Paste |
-| 🚀 **Chocotone Web Installer** | 👉 **[Open Web Installer](https://solispensa.github.io/Chocotone/web_tools/installer.html)** — Flash pre-built firmware in one click |
+| ⭐ **Chocotone MIDI Editor (v1.6 — Current)** | 🎛️ **[Open Chocotone MIDI Editor](https://solispensa.github.io/Chocotone/chocotone_midi_editor.html)** — Canonical editor for **`Chocotone_v1.6.0_beta`** firmware. Features 1:1 pixel-exact TFT/OLED preview, 8 custom font families, Studio HUD pill cards, USB Host & USB DAW modes, battery `%` readout, and Preset Copy/Paste |
+| 🚀 **Chocotone Web Installer** | 👉 **[Open Web Installer](https://solispensa.github.io/Chocotone/web_tools/installer.html)** — Flash pre-built Classic ESP32 or ESP32-S3 firmware in one click |
 | 📖 **Beginner's Guide & Build Docs** | 📘 **[Beginner's Guide](docs/BEGINNER_GUIDE.md)** · 🛠️ **[Build & Architecture Guide](docs/BUILD_GUIDE.md)** |
-| 🕰️ **Legacy Editors** | [Editor v1.5 Beta](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.5_beta.html) *(for v1.5.0-beta)* · [Editor v1.4 Stable](https://solispensa.github.io/Chocotone/chocotone_midi_editor.html) *(for v1.4.0)* |
+| 🕰️ **Legacy Editors** | [Editor v1.5 Beta](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.5_beta.html) *(for v1.5.0-beta)* · [Editor v1.4 Legacy](https://solispensa.github.io/Chocotone/archive/chocotone_midi_editor_v1.4.html) *(for v1.4.0)* |
 
 **Requirements:** Chrome/Edge/Brave browser • USB cable • ESP32 board
 
@@ -87,7 +87,7 @@
 - **Alternate Messages** - Toggle between two MIDI messages per button
 
 ### Configuration & Management
-- **Chocotone Studio Web Editor v1.6 Beta** - Dense, two-column studio interface with 1:1 hardware display preview
+- **Chocotone Studio Web Editor (`chocotone_midi_editor.html`)** - Dense, two-column studio interface with 1:1 hardware display preview
   - **Pixel-Exact `Adafruit_GFX` Display Preview** - Extracts the actual C++ bitmap and glyph tables from `Adafruit_GFX_Library` so every character, pill badge, and slider adjustment in the browser matches the physical TFT/OLED screen pixel-for-pixel
   - **Whole-Preset Copy & Paste** - Duplicate any preset (buttons, LED modes, sync settings) to another bank in one click
   - **Action-Based Logic** - Assign Press, Release, Long Press, Double Tap, and Combo actions to any button
@@ -110,11 +110,11 @@
 ### Core Components
 | Component | Specification | Notes |
 |-----------|---------------|-------|
-| Microcontroller | ESP32 (any variant with BLE) | Tested with ESP32 NodeMCU32s |
-| OLED Display | 128x64 or 128x32 I2C SSD1306 | 0.96" or 0.91" |
+| Microcontroller | ESP32 or ESP32-S3 (with BLE) | ESP32 NodeMCU32s or ESP32-S3-DevKitC-1 (USB Host/DAW) |
+| Display | 128x64 / 128x32 I2C OLED or 128x128 / 128x160 SPI TFT | SSD1306 (OLED) or ST7735 (1.44" / 1.8" Color TFT) |
 | Rotary Encoder | Standard EC11 type | With push button |
-| NeoPixel LEDs | WS2812B strip/ring | Match button count (4-10) |
-| Buttons | Tactile switches | 4-10 (configurable via web) |
+| NeoPixel LEDs | WS2812B strip/ring | Match button count (4–16, or multiple LEDs/button) |
+| Buttons | Tactile switches or SPST footswitches | 4–16 (configurable via web editor) |
 
 ### Pin Connections
 
@@ -146,7 +146,7 @@ OLED SCL           | GPIO 22   | I2C Clock
 Encoder A          | GPIO 18   | 
 Encoder B          | GPIO 19   | 
 Encoder Button     | GPIO 23   | INPUT_PULLUP
-NeoPixel Data      | GPIO 5    | Configurable via web
+NeoPixel Data      | GPIO 15   | Configurable via web (GPIO 5 also supported)
 Button 1           | GPIO 14   | INPUT_PULLUP
 Button 2           | GPIO 27   | INPUT_PULLUP
 Button 3           | GPIO 26   | INPUT_PULLUP
@@ -213,7 +213,7 @@ Adafruit SSD1306 @ ^2.5.0
 Adafruit ST7735 and ST7789 Library @ ^1.10.0   (for TFT displays)
 Adafruit NeoPixel @ ^1.12.0
 ESP32Encoder @ ^0.10.0
-ArduinoJson @ ^6.21.0
+ArduinoJson @ ^6.21.0 (also compatible with 7.x)
 ```
 
 ### ESP32 Board Support
@@ -235,22 +235,22 @@ ArduinoJson @ ^6.21.0
 2. Install required libraries (see above)
 3. Open Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino (Recommended!)
 4. Select your ESP32 or ESP32S3 Dev Module from Tools > Board
-   (For ESP32-S3: set Partition Scheme to "Huge APP (3MB No OTA/1MB SPIFFS)" and USB Mode to "Hardware CDC and JTAG")
+   - Partition Scheme (both ESP32 & ESP32-S3): "Huge APP (3MB No OTA/1MB SPIFFS)"
+   - Additional ESP32-S3 settings: USB CDC On Boot -> "Disabled" (keeps Native USB OTG free for USB Host / USB DAW MIDI)
 5. Select COM port from Tools > Port
-6. Upload to ESP32
+6. Upload to ESP32 / ESP32-S3
 ```
 
-#### PlatformIO
+#### PlatformIO / Arduino CLI
 ```bash
-1. Open project folder
-2. Build: pio run
-3. Upload: pio run --target upload
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app Chocotone_v1.6.0_beta
+arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default Chocotone_v1.6.0_beta
 ```
 
 ### 3. Initial Configuration
 
-1. **Connect via USB**: Connect the controller to your computer using a USB data cable.
-2. **Open Online Editor (v1.6 Beta)**: Navigate to the **[Chocotone Web Editor v1.6 Beta](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.6_beta.html)** using Chrome, Edge, or Brave.
+1. **Connect via USB**: Connect the controller to your computer using a USB data cable (use the `UART/COM` port on dual-port ESP32-S3 boards).
+2. **Open Online Editor**: Navigate to the **[Chocotone MIDI Editor](https://solispensa.github.io/Chocotone/chocotone_midi_editor.html)** using Chrome, Edge, or Brave.
 3. **Connect Device**: Click **Connect USB/BT** (or **Connect BLE**) in the top toolbar and select your device from the popup list.
 4. **Start Configuring**: Click **Read Device** to load your controller's current setup, customize buttons, LEDs, fonts, and Studio HUD layout with the live 1:1 display preview, then click **Send to Device**.
 
@@ -299,34 +299,40 @@ Connect via USB → Open editor in Chrome/Edge → Read/write config directly (n
 | LED Brightness | Adjust on/dim/tap levels |
 | Pad Debounce | Button debounce timing |
 | Clear BLE Bonds | Reset Bluetooth pairings |
-| MIDI Mode | CLIENT / SERVER / DUAL / USB |
+| MIDI Mode | CLIENT / SERVER / DUAL / USB HOST / USB DAW |
 | Analog Debug | Show live ADC values |
 | Factory Reset | Restore defaults |
 
 ## MIDI Connection
 
-The controller supports **four MIDI modes** (configurable via OLED menu or web interface):
+The controller supports **five MIDI modes** (configurable via OLED/TFT menu or web interface):
 
 ### CLIENT Mode (Default)
-- Scans for and connects to external BLE MIDI devices (e.g., Sonicake Pocket Master)
+- Scans for and connects to external BLE MIDI devices (e.g., Sonicake Pocket Master, Valeton GP-5)
 - Automatically reconnects if disconnected
-- Status shown on OLED: `SPM:Y` (connected) or `SPM:N` (disconnected)
+- Status shown on display: `BLE:CLIENT Synced` (connected) or `BLE:CLIENT Scanning`
 
 ### SERVER Mode  
 - Advertises as a BLE MIDI device for DAWs and apps to connect to
-- Appears as "Chocotone" in your DAW's MIDI device list
-- Status shown on OLED: `DAW:Y` (connected) or `DAW:N` (disconnected)
+- Appears as your configured controller name (`"CHOCOTONE"`) in your DAW's MIDI device list
+- Status shown on display: `BLE:SERVER` / `BLE:SERVER Synced`
 
 ### DUAL Mode
 - Both CLIENT and SERVER active simultaneously
 - Send button presses to both your pedal AND your DAW
 - Perfect for live performance with backing track control
 
-### USB Mode (ESP32-S3 only)
-- Native USB MIDI — your computer sees Chocotone as a class-compliant MIDI device named after your configured controller name (`"Chocotone"`)
-- Supports Note On/Off, CC, Program Change, Tap Tempo delay SysEx, and multi-packet SysEx Scroll commands (`tud_midi_stream_write`)
-- **Bi-Directional DAW Sync (v1.6)**: Incoming USB MIDI Program Change (`PC 0..3`) switches Chocotone presets `P1..P4`, and incoming `CC` messages sync toggle button states on the active preset
-- **Studio HUD Feedback**: While physical NeoPixel LEDs are disabled in USB mode (due to ESP32-S3 RMT/USB hardware conflict), the **TFT Studio HUD Filled Color Pill Cards** show live active/bypass footswitch colors on screen, and the `USB MIDI` status badge turns **emerald green** when mounted to a computer host!
+### USB Host Mode — Direct Pedal Connection (`USB HOST`, ESP32-S3 only)
+- **Plug a USB-C cable straight from the ESP32-S3's `USB/OTG` port (`GPIO 19 D-`, `GPIO 20 D+`) into Sonicake Pocket Master, Valeton GP-5, or any class-compliant USB MIDI pedal!** No computer or USB host box needed.
+- Uses ESP-IDF's native `<usb/usb_host.h>` stack to enumerate composite USB Audio + USB MIDI processors and claim their MIDI Streaming interface automatically.
+- Supports **Note On/Off, CC, Program Change, Tap Tempo Delay SysEx, Whammy / SysEx Scroll (`SYSEX_SCROLL`), custom SysEx**, and **full bi-directional Pocket Master (`SYNC_SPM`) & GP-5 (`SYNC_GP5`) effect state sync** — updating your **TFT Studio HUD Filled Color Pill Cards** in real time as you switch presets or toggle blocks on the pedal!
+- Status pill shows `USB:HOST Wait` (violet) until a pedal is plugged in, then turns **emerald green** (`USB:HOST Synced`).
+- **5V VBUS Note for ESP32-S3 DevKits**: Most USB pedals (even battery-powered ones like Pocket Master) sense `5V VBUS` on their USB-C port to enable their USB transceiver. On dual-port ESP32-S3 DevKitC boards powered via `UART/COM` or `5V/VIN`, bridge the **`USB_OTG` / `VBUS` solder jumper** on the underside of the S3 board (or use a powered OTG Y-splitter) so 5V is present on the S3's `USB/OTG` port.
+
+### USB Device Mode — Computer / DAW Connection (`USB DAW`, ESP32-S3 only)
+- Native USB MIDI Device — your PC, Mac, or iPad sees Chocotone as a class-compliant MIDI controller named after your configured controller name (`"Chocotone"`).
+- Supports Note On/Off, CC, Program Change, Tap Tempo delay SysEx, and multi-packet SysEx Scroll commands (`tud_midi_stream_write`), plus bi-directional DAW preset/CC sync (`PC 0..3` → `P1..P4`).
+- Status pill shows `USB:DAW Wait` (violet) and turns **emerald green** (`USB:DAW Ready`) when mounted by your computer.
 
 > [!TIP]
 > Change MIDI mode from the OLED menu: long-press encoder → scroll to "MIDI: [mode]" → press to cycle modes → "Save and Exit" to apply (requires reboot)
@@ -350,9 +356,9 @@ The controller supports **four MIDI modes** (configurable via OLED menu or web i
 - Check button configuration in web interface
 
 ### LEDs not working
-- Verify NeoPixel data pin connection (GPIO 5 default, configurable)
+- Verify NeoPixel data pin connection (GPIO 15 default on Classic ESP32, GPIO 48 on ESP32-S3; configurable)
 - Ensure adequate 5V power supply
-- Check LED brightness settings in menu
+- Check LED brightness settings in menu (note: NeoPixels are intentionally disabled during Native USB MIDI modes on ESP32-S3 due to RMT/USB interrupt conflict)
 
 ## Project Structure
 
@@ -363,13 +369,13 @@ Chocotone_v1.6.0_beta/         # Recommended latest firmware (v1.6.0 Beta)
 ├── Chocotone_v1.6.0_beta.ino  # Main Arduino sketch (with ESP32-S3 pin & USB guards)
 ├── Config.h                   # Pin definitions and constants
 ├── Globals.h/cpp              # Global variables, OledScreenConfig (fontStyle, stripStyle, modernHud)
-├── BleMidi.h/cpp              # BLE + USB MIDI implementation
-├── Input.h/cpp                # Button, encoder, and action handling
-├── Storage.h/cpp              # NVS persistence & v1.5->v1.6 struct migration
+├── BleMidi.h/cpp              # BLE Client/Server + USB MIDI routing & 8-slot SysEx ring buffer
+├── UsbHostMidi.h/cpp          # Direct USB-C OTG Host MIDI driver for ESP32-S3 (<usb/usb_host.h>)
+├── Input.h/cpp                # Button, encoder, tap tempo, and on-device action editor
+├── Storage.h/cpp              # NVS + SPIFFS persistence & v1.5->v1.6 struct migration
 ├── UI_Display.h/cpp           # OLED/TFT Studio HUD, 8 Adafruit_GFX fonts, battery % & LEDs
-├── WebInterface.h/cpp         # Web server, USB/BLE serial config API
-├── WebEditorHTML.h            # Embedded HTML for on-device web editor
-├── AnalogInput.h/cpp          # Expression pedals, pots, FSR, piezo
+├── WebInterface.h/cpp         # WiFi JSON import/export page, USB/BT Serial & BLE config API
+├── AnalogInput.h/cpp          # 16 analog inputs: expression pedals, pots, FSR, piezo, mux
 ├── GP5Protocol.h/cpp          # Valeton GP-5 SysEx sync protocol
 ├── DeviceProfiles.h/cpp       # Device-specific presets and templates
 ├── DefaultPresets.h           # Factory default presets

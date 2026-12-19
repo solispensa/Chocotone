@@ -1,16 +1,17 @@
 # Chocotone v1.6.0 BETA Source Code
 
-> ✨ **RECOMMENDED RELEASE** — This is the **v1.6.0 Beta** firmware featuring the **TFT Modern Studio HUD**, **8 built-in `Adafruit_GFX` font styles**, **battery percentage (`%`) readout**, and **ESP32-S3 hardware pin protection**.
-> Pair this firmware with the **[Chocotone MIDI Editor v1.6 Beta](../chocotone_midi_editor_v1.6_beta.html)** (`chocotone_midi_editor_v1.6_beta.html`).
+> ✨ **RECOMMENDED RELEASE** — This is the **v1.6.0 Beta** firmware featuring **Direct USB-C Host MIDI** & **USB DAW MIDI** (ESP32-S3), the **TFT Modern Studio HUD**, **8 built-in `Adafruit_GFX` font styles**, **battery percentage (`%`) readout**, and **ESP32-S3 hardware pin protection**.
+> Pair this firmware with the canonical **[Chocotone MIDI Editor](../chocotone_midi_editor.html)** (`chocotone_midi_editor.html`).
 
 This directory contains the Arduino source code for the ESP32 and ESP32-S3 MIDI Controller.
 
 ## Features Implemented in v1.6.0 Beta
+- [x] **Direct USB-C Host MIDI (`UsbHostMidi.h/.cpp`) & USB DAW MIDI** on ESP32-S3 (plug straight into Sonicake Pocket Master / Valeton GP-5 with bidirectional effect sync, or connect to PC/Mac/iPad DAW)
 - [x] **TFT Modern Studio HUD** (Filled Color Pill Cards for active/bypass state, Preset Bank Badge `P1`–`P4`, pulsing beat dot, color-coded status badge)
 - [x] **8 Built-in `Adafruit_GFX` Font Styles** (`Classic 5x7`, `Modern Sans Bold`, `Clean Sans Regular`, `Studio Mono Bold`, `Classic Serif Bold`, `Cyber Oblique`, `Sci-Fi Vector`, `Micro Pixel`) across Main, Tap Tempo, and Overlay screens
-- [x] **1:1 Pixel-Exact Cohesion** with `chocotone_midi_editor_v1.6_beta.html` (all Tap Tempo, Menu, Overlay, and Main Screen sliders respected 1:1 on OLED and TFT)
+- [x] **1:1 Pixel-Exact Cohesion** with `chocotone_midi_editor.html` (all Tap Tempo, Menu, Overlay, and Main Screen sliders respected 1:1 on OLED and TFT)
 - [x] **Battery Percentage (`%`) Option** next to the proportional battery icon + automatic status pill compaction
-- [x] **ESP32-S3 Hardware Pin Protection** (automatically remaps Classic ESP32 / reserved Flash & PSRAM GPIOs `26..37` on boot and config upload)
+- [x] **ESP32-S3 Hardware Pin Protection** (automatically remaps Classic ESP32 / reserved Flash & PSRAM GPIOs `26..37` and protects Native USB `19..20` in USB modes)
 - [x] Analog input (expression pedal support, up to 16 via multiplexer)
 - [x] 128x128 & 128x160 TFT color display (ST7735 SPI) + 128x64 & 128x32 OLED support
 - [x] ESP32-S3 Native USB MIDI
@@ -24,12 +25,13 @@ This directory contains the Arduino source code for the ESP32 and ESP32-S3 MIDI 
 | `Chocotone_v1.6.0_beta.ino` | Main Arduino sketch with setup() and loop() |
 | `Config.h` | Pin definitions and compile-time constants |
 | `Globals.h/cpp` | Global variables, objects, and data structures |
-| `BleMidi.h/cpp` | BLE MIDI client/server + USB MIDI implementation |
-| `Input.h/cpp` | Button, encoder, and action handling |
-| `Storage.h/cpp` | NVS (non-volatile storage) persistence |
-| `UI_Display.h/cpp` | OLED/TFT display rendering + NeoPixel LED management |
-| `WebInterface.h/cpp` | Web server, USB serial config API |
-| `WebEditorHTML.h` | Embedded HTML for the web editor interface |
+| `BleMidi.h/cpp` | BLE MIDI client/server + USB MIDI routing & 8-slot SysEx ring buffer |
+| `UsbHostMidi.h/cpp` | ESP32-S3 Native USB OTG Host MIDI driver (`<usb/usb_host.h>`) |
+| `Input.h/cpp` | Button, encoder, tap tempo, and on-device action editor |
+| `Storage.h/cpp` | NVS + SPIFFS persistence (`presets.bin`, `analog_inputs.bin`) |
+| `UI_Display.h/cpp` | OLED/TFT Studio HUD rendering + NeoPixel LED management |
+| `WebInterface.h/cpp` | WiFi import/export server, USB/BT Serial & BLE config API |
+| `WebEditorHTML.h` | Legacy embedded HTML header (superseded by `MINIMAL_PAGE` + `chocotone_midi_editor.html`) |
 | `AnalogInput.h/cpp` | Analog inputs: expression pedals, pots, FSR, piezo |
 | `GP5Protocol.h/cpp` | Valeton GP-5 SysEx sync protocol |
 | `DeviceProfiles.h/cpp` | Device-specific presets and templates |
@@ -123,10 +125,11 @@ See [../README.md](../README.md#software-dependencies) for library versions.
 
 ### Compilation Settings
 - **Arduino ESP32 Core: v3.1.2** (by Espressif Systems — newer versions may break BLE/NeoPixel compatibility)
-- Board: ESP32 Dev Module (or ESP32-S3 Dev Module for S3 boards)
+- Board: `ESP32 Dev Module` (Classic) or `ESP32S3 Dev Module` (S3)
+- Partition Scheme: **`Huge APP (3MB No OTA/1MB SPIFFS)`** (required for 2.0–2.1 MB app + 1 MB SPIFFS preset storage)
+- ESP32-S3 USB Settings: `USB Mode: Hardware CDC and JTAG` (default), `USB CDC On Boot: Disabled` (keeps OTG PHY free for `UsbHostMidi` / `USBMIDI`)
 - Upload Speed: 921600 (or lower if upload fails)
 - Flash Frequency: 80MHz
-- Partition Scheme: Default (or "No OTA" if space constrained)
 
 ## Customization Points
 
@@ -143,13 +146,11 @@ Edit `Config.h` - update GPIO definitions:
 ```
 
 ### Change Button Layout
-Configure button count (4-10) via web interface System Config, or edit defaults in `Config.h`:
+Configure button count (4–16) via the web editor (`System Configuration`), or edit defaults in `Config.h`:
 ```cpp
-// Default 8 buttons, supports 4-10 dynamically via web interface
-#define MAX_BUTTONS 10              // Maximum supported
-#define DEFAULT_BUTTON_COUNT 8      // Default active buttons
-const uint8_t DEFAULT_BUTTON_PINS[MAX_BUTTONS] = {14, 27, 26, 25, 33, 32, 16, 17, 0, 0};
-// Note: Set valid GPIO pins for buttons 9-10 via web editor if using more than 8
+// Default 8 buttons, supports 4-16 dynamically via web interface
+#define MAX_BUTTONS 16             // Maximum supported
+#define DEFAULT_BUTTON_COUNT 8     // Default active buttons
 ```
 
 ### Change LED Mapping

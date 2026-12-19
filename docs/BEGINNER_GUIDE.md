@@ -13,7 +13,7 @@ Welcome! This guide will walk you through building and setting up your Chocotone
 | Item | What to Search | Approx. Cost |
 |------|----------------|--------------|
 | ESP32 Board | "ESP32 DevKit" (Classic) or "ESP32-S3 DevKit" (Best!) | $5-15 |
-| Display | "0.96 OLED I2C" or "1.44 TFT SPI ST7735" | $3-8 |
+| Display | "0.96 OLED I2C" or "1.44 / 1.8 TFT SPI ST7735" | $3-8 |
 | Rotary Encoder | "KY-040 Rotary Encoder" or "EC11" | $1-2 |
 | Tactile Buttons | "6x6mm tactile button" (get 10+) | $2-3 |
 | NeoPixel LEDs | "WS2812B LED strip" (8+ LEDs) | $3-8 |
@@ -63,7 +63,7 @@ GPIO 22   → OLED SCL (clock)
 GPIO 18   → Encoder CLK
 GPIO 19   → Encoder DT
 GPIO 23   → Encoder Button
-GPIO 5    → NeoPixel Data
+GPIO 15   → NeoPixel Data (Classic ESP32 default; configurable)
 GPIO 14   → Button 1
 GPIO 27   → Button 2
 GPIO 26   → Button 3
@@ -99,14 +99,14 @@ Each button has 2 legs. Connect:
 - **One leg** → ESP32 GPIO pin (see table above)
 - **Other leg** → ESP32 **GND**
 
-Repeat for all 8 buttons (or however many you want, 4-10 supported).
+Repeat for all 8 buttons (or however many you want — 4 to 16 buttons are supported!).
 
 ### Step 6: Connect the NeoPixel LEDs
 
 The LED strip has 3 wires:
 1. **5V/VCC** (red) → Connect to ESP32 **VIN** or **5V** pin
 2. **GND** (black/white) → Connect to ESP32 **GND**
-3. **DIN** (green) → Connect to ESP32 **GPIO 5**
+3. **DIN** (green) → Connect to ESP32 **GPIO 15** *(or GPIO 48 on ESP32-S3; configurable in the Web Editor)*
 
 ### Step 7: Connect Analog Inputs (Expression Pedals)
 
@@ -125,7 +125,7 @@ This is the easiest part! We've created a web-based installer that works right i
 
 ### Method 1: Web Installer (Recommended)
 
-1. **Open the installer page**: [Chocotone Web Installer](../installer.html)
+1. **Open the installer page**: [Chocotone Web Installer](../web_tools/installer.html)
    
 2. **Connect your ESP32** to your computer with a USB cable
 
@@ -159,15 +159,19 @@ If the web installer doesn't work, you can use Arduino IDE:
 3. Install required libraries via **Sketch → Include Library → Manage Libraries**:
    - Adafruit GFX Library
    - Adafruit SSD1306
+   - Adafruit ST7735 and ST7789 Library *(required for TFT color displays)*
    - Adafruit NeoPixel (v1.12.0+)
    - ESP32Encoder
    - ArduinoJson
 
 4. Download the [Chocotone source code](https://github.com/solispensa/Chocotone)
 
-5. Open `Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino` in Arduino IDE (Recommended latest release!)
+5. Open `Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino` in Arduino IDE
 
-6. Select your board: **Tools → Board → ESP32 Dev Module** (or **ESP32S3 Dev Module** for S3)
+6. Select your board and partition scheme:
+   - **Tools → Board → ESP32 Dev Module** (or **ESP32S3 Dev Module** for S3)
+   - **Tools → Partition Scheme → Huge APP (3MB No OTA/1MB SPIFFS)**
+   - *(ESP32-S3 only)* **Tools → USB CDC On Boot → Disabled**
 
 7. Select your port: **Tools → Port → COM# (your ESP32)**
 
@@ -186,26 +190,26 @@ You should see:
 - Button labels
 - Connection status
 
-### 2. Open the Chocotone Editor (v1.6 Beta Recommended)
+### 2. Open the Chocotone MIDI Editor
 
 1. Keep your ESP32 **connected via USB** to your computer
-2. Open the **[Chocotone Editor v1.6 Beta](https://solispensa.github.io/Chocotone/chocotone_midi_editor_v1.6_beta.html)** in Chrome, Edge, or Brave *(pair v1.6 firmware with the v1.6 editor!)*
-3. Click **Connect USB/BT** and select your ESP32 from the list
+2. Open the **[Chocotone MIDI Editor](https://solispensa.github.io/Chocotone/chocotone_midi_editor.html)** in Chrome, Edge, or Brave
+3. Click **Connect USB/BT** (or **Connect BLE**) and select your ESP32 from the list
 4. Click **Read Device** to load the current configuration
 
 ### 3. Configure Your Controller
 
 The editor lets you:
-- **Rename buttons** (e.g., "DRIVE", "DELAY", "CHORUS")
-- **Set MIDI messages** for each button
-- **Change LED colors**
-- **Adjust settings**
+- **Rename buttons & presets** (e.g., "DRIVE", "DELAY", "CHORUS") with a live 1:1 display preview
+- **Set MIDI messages & gestures** (Press, 2nd Press, Long Press, Double Tap, Combo)
+- **Customize LED colors, TFT Studio HUD pill cards, and 8 built-in fonts**
+- **Configure Analog Inputs** (expression pedals, Whammy / SysEx Scroll)
 
 ### 4. Save Your Configuration
 
-1. Click **Write Config** to send changes to your Chocotone
+1. Click **Send to Device** to upload changes to your Chocotone
 2. Your controller will save and reboot automatically
-3. Done! Your configuration is now stored on the device
+3. Done! Your configuration is now stored permanently on the device
 
 ---
 
@@ -223,32 +227,32 @@ Chocotone connects via **Bluetooth MIDI** and supports three connection modes:
 
 ### Connecting to a Pedal/Amp (CLIENT Mode - Default)
 
-1. Turn on your Bluetooth MIDI device (e.g., Sonicake Pocket Master)
-2. Make sure it's in pairing mode
-3. Chocotone will automatically scan and connect
-4. When connected, you'll see **"SPM:Y"** on the display
+1. Turn on your Bluetooth MIDI device (e.g., Sonicake Pocket Master, Valeton GP-5)
+2. Chocotone will automatically scan and connect
+3. When connected, the display shows **`BLE:CLIENT Synced`**
 
-Now press buttons on your Chocotone — they'll control your amp!
+Now press buttons on your Chocotone — they'll control your amp/pedal!
 
-### Native USB MIDI (ESP32-S3 only)
-If you have an **ESP32-S3**, you can use **Native USB MIDI** for the lowest latency connection to your DAW:
+### Native USB MIDI on ESP32-S3 (`USB HOST` & `USB DAW`)
+If you have an **ESP32-S3**, its Native `USB/OTG` port (`GPIO 19 D-`, `GPIO 20 D+`) supports **two wired USB MIDI modes**:
 
-1. **Long-press encoder** to enter the menu
-2. Navigate to **MIDI Mode** and select **USB**
-3. Select **Save and Exit** (Chocotone will reboot)
-4. Plug the USB cable into your computer
-5. Your DAW will see **"CHOCOTONE USB"** as a MIDI device
+1. **`USB HOST` (Direct USB-C to Pedal)**:
+   - **Long-press encoder** → **MIDI Mode: USB HOST** → **Save and Exit**
+   - Plug a USB-C cable straight from the ESP32-S3 `USB/OTG` port into **Sonicake Pocket Master**, **Valeton GP-5**, or any USB MIDI pedal — no computer needed!
+   - Status shows **`USB:HOST Synced`** with full bi-directional effect state sync.
+2. **`USB DAW` (Computer / DAW Controller)**:
+   - **Long-press encoder** → **MIDI Mode: USB DAW** → **Save and Exit**
+   - Plug into your PC, Mac, or iPad — your DAW sees Chocotone as a class-compliant USB MIDI device (`USB:DAW Ready`).
 
 > [!NOTE]
-> LEDs are disabled in USB mode due to an RMT hardware conflict. BLE is also disabled in USB mode.
+> NeoPixel LEDs and BLE are disabled while a Native USB mode is active due to ESP32-S3 RMT/USB interrupt sharing (TFT Studio HUD color pill cards remain active!).
 
-### Connecting to DAW/Apps (SERVER Mode)
+### Connecting Wirelessly to DAW/Apps (SERVER Mode)
 
-1. Change BLE mode: **Long-press encoder** → Menu → **BLE Mode** → Select **SERVER**
-2. Save and exit (Chocotone will reboot)
-3. On your computer/phone, look for **"Chocotone"** in MIDI devices
-4. Connect from your DAW or app
-5. When connected, you'll see **"DAW:Y"** on the display
+1. Change MIDI mode: **Long-press encoder** → Menu → **MIDI Mode: SERVER**
+2. Select **Save and Exit** (Chocotone will reboot)
+3. On your computer/phone, look for **"CHOCOTONE"** in BLE MIDI devices
+4. Connect from your DAW or app (`BLE:SERVER Synced`)
 
 ### Using Both (DUAL Mode)
 

@@ -1,6 +1,7 @@
 #include "UI_Display.h"
 #include "AnalogInput.h"
 #include "SysexScrollData.h"
+#include "UsbHostMidi.h"
 #include <SPI.h> // For TFT displays
 #include <Wire.h>
 #include <Fonts/FreeSans9pt7b.h>
@@ -263,7 +264,8 @@ void clearDisplayBuffer() {
 // Auto-calibrates by tracking the highest and lowest ADC readings seen.
 // Percentage is linearly mapped between min and max.
 void updateBatteryLevel() {
-  if (systemConfig.batteryAdcPin == 0)
+  if (systemConfig.batteryAdcPin == 0 ||
+      !isValidAdcPin(systemConfig.batteryAdcPin))
     return;
   if (millis() - lastBatteryRead < 5000)
     return; // Read every 5 seconds
@@ -289,15 +291,11 @@ void updateBatteryLevel() {
     calibrationChanged = true;
   }
 
-  // Calculate percentage from calibrated range
+  // Calculate percentage from calibrated range using signed math before clamping
   int range = batteryAdcMax - batteryAdcMin;
   if (range > 50) {
-    // Enough spread for meaningful percentage
-    batteryPercent = ((rawAdc - batteryAdcMin) * 100) / range;
-    if (batteryPercent > 100)
-      batteryPercent = 100;
-    if (batteryPercent < 0)
-      batteryPercent = 0;
+    int pct = ((rawAdc - batteryAdcMin) * 100) / range;
+    batteryPercent = (uint8_t)constrain(pct, 0, 100);
   } else {
     // Not enough calibration data yet - show 100% until range builds up
     batteryPercent = 100;
@@ -471,6 +469,10 @@ void getButtonSummary(char *b, size_t s, MidiCommandType type, int data1) {
     break;
   case SYSEX:
     strncpy(b, "SYS", s - 1);
+    b[s - 1] = '\0';
+    break;
+  case SYSEX_SCROLL:
+    strncpy(b, "SXSC", s - 1);
     b[s - 1] = '\0';
     break;
   case MENU_TOGGLE:
@@ -860,10 +862,16 @@ void displayOLED() {
     drawStyledText(truncatedName, titleX, titleY, DISPLAY_WHITE);
 
     applyConfiguredFont(fontStyle, 3, statusSize);
-    const char *statusText = clientConnected ? "SYNC"
-                             : (systemConfig.bleMode == BLE_SERVER_ONLY)
-                                 ? "SRV"
-                                 : "BLE";
+    const char *statusText =
+        (systemConfig.bleMode == MIDI_USB_ONLY)
+            ? (isUsbHostMidiConnected() ? "SYNC" : "USB")
+        : (systemConfig.bleMode == MIDI_USB_DEVICE)
+            ? "DAW"
+        : clientConnected
+            ? "SYNC"
+        : (systemConfig.bleMode == BLE_SERVER_ONLY)
+            ? "SRV"
+            : "BLE";
     if (oledConfig.main.showAnalog) {
       statusText = "A1";
     }
@@ -904,8 +912,9 @@ void displayOLED() {
       displayPtr->drawRoundRect(2, bannerY, w - 4, bannerH, 4, rgbTo565(56, 62, 92));
 
       // Preset Number Pill (P1..P4) on left inside banner
-      char pBadge[4];
-      snprintf(pBadge, sizeof(pBadge), "P%d", currentPreset + 1);
+      char pBadge[8];
+      snprintf(pBadge, sizeof(pBadge), "P%d",
+               constrain(currentPreset + 1, 1, 99));
       int badgeW = 16;
       int badgeH = 11;
       int badgeX = 6;
@@ -987,14 +996,23 @@ void displayOLED() {
       uint16_t statusColor = DISPLAY_WHITE;
 
       if (systemConfig.bleMode == MIDI_USB_ONLY) {
-        snprintf(statusLine, sizeof(statusLine), "USB MIDI");
+        bool hostReady = isUsbHostMidiConnected();
+        snprintf(statusLine, sizeof(statusLine), "USB:HOST %s",
+                 hostReady ? "Synced" : "Wait");
         if (modernHud) {
+          statusColor = hostReady ? rgbTo565(34, 197, 94)    // Emerald green when Pocket Master/pedal connected
+                                  : rgbTo565(167, 139, 250); // Violet when waiting for USB pedal
+        }
+      } else if (systemConfig.bleMode == MIDI_USB_DEVICE) {
+        bool dawMounted = false;
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-          statusColor = tud_midi_mounted() ? rgbTo565(34, 197, 94)    // Emerald green when USB host mounted
-                                           : rgbTo565(167, 139, 250); // Violet when waiting for USB host
-#else
-          statusColor = rgbTo565(167, 139, 250);
+        dawMounted = tud_midi_mounted();
 #endif
+        snprintf(statusLine, sizeof(statusLine), "USB:DAW %s",
+                 dawMounted ? "Ready" : "Wait");
+        if (modernHud) {
+          statusColor = dawMounted ? rgbTo565(34, 197, 94)
+                                   : rgbTo565(167, 139, 250);
         }
       } else {
         const char *bleMode =
@@ -1037,20 +1055,32 @@ void displayOLED() {
         int sH = (bh > 0 ? bh : 7) + (modernHud ? 6 : 0);
         bool yOverlap = (statusLineY < bY + bH + 2) && (statusLineY + sH > bY - 2);
         if (yOverlap && statusAlign == 0 && ((int)bw + (modernHud ? 14 : 4) > bLeft)) {
-          // Try compact status string first (e.g. "BLE:CLI Scan" / "BLE:CLI Sync")
-          const char *shortMode =
-              bleConfigMode                             ? "EDIT"
-              : systemConfig.bleMode == BLE_CLIENT_ONLY ? "CLI"
-              : systemConfig.bleMode == BLE_SERVER_ONLY ? "SRV"
-                                                        : "DUAL";
-          const char *shortState = clientConnected ? "Sync" : "Scan";
-          if (systemConfig.bleMode == BLE_SERVER_ONLY || bleConfigMode) {
-            shortState = clientConnected ? "Sync" : "";
-          }
-          if (strlen(shortState) > 0) {
-            snprintf(statusLine, sizeof(statusLine), "BLE:%s %s", shortMode, shortState);
+          if (systemConfig.bleMode == MIDI_USB_ONLY) {
+            snprintf(statusLine, sizeof(statusLine), "USB:HST %s",
+                     isUsbHostMidiConnected() ? "Sync" : "Wait");
+          } else if (systemConfig.bleMode == MIDI_USB_DEVICE) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+            snprintf(statusLine, sizeof(statusLine), "USB:DAW%s",
+                     tud_midi_mounted() ? " Rdy" : "");
+#else
+            snprintf(statusLine, sizeof(statusLine), "USB:DAW");
+#endif
           } else {
-            snprintf(statusLine, sizeof(statusLine), "BLE:%s", shortMode);
+            // Compact BLE status string (e.g. "BLE:CLI Scan" / "BLE:CLI Sync")
+            const char *shortMode =
+                bleConfigMode                             ? "EDIT"
+                : systemConfig.bleMode == BLE_CLIENT_ONLY ? "CLI"
+                : systemConfig.bleMode == BLE_SERVER_ONLY ? "SRV"
+                                                          : "DUAL";
+            const char *shortState = clientConnected ? "Sync" : "Scan";
+            if (systemConfig.bleMode == BLE_SERVER_ONLY || bleConfigMode) {
+              shortState = clientConnected ? "Sync" : "";
+            }
+            if (strlen(shortState) > 0) {
+              snprintf(statusLine, sizeof(statusLine), "BLE:%s %s", shortMode, shortState);
+            } else {
+              snprintf(statusLine, sizeof(statusLine), "BLE:%s", shortMode);
+            }
           }
           displayPtr->getTextBounds(statusLine, 0, 0, &bx, &by, &bw, &bh);
         }
@@ -1101,10 +1131,13 @@ void updateAnalogColorStrips() {
     return;
   if (!oledConfig.main.showColorStrips)
     return;
+  if (oledConfig.rotation == 1 || oledConfig.rotation == 3)
+    return; // Vertical rotation omits horizontal color strips
 
-  // Get display dimensions
-  int w = 128;
-  int h = (oledConfig.type == TFT_128X160) ? 160 : 128;
+  // Use live rotated dimensions and exact drawRowItem() geometry so Pill Mode & Classic Mode match 1:1
+  int w = displayPtr->width();
+  int h = displayPtr->height();
+  uint8_t fontStyle = oledConfig.main.fontStyle;
   int labelSize = oledConfig.main.labelSize > 0 ? oledConfig.main.labelSize : 1;
   int stripH = oledConfig.main.colorStripHeight > 0
                    ? oledConfig.main.colorStripHeight
@@ -1113,105 +1146,82 @@ void updateAnalogColorStrips() {
   int bottomRowY = oledConfig.main.bottomRowY;
   bool isPillMode = (oledConfig.main.stripStyle == 1);
 
-  // Measure approximate label height for current font style
-  applyConfiguredFont(oledConfig.main.fontStyle, 0, labelSize);
-  int16_t bx, by;
-  uint16_t bw, bh;
-  displayPtr->getTextBounds("A", 0, 0, &bx, &by, &bw, &bh);
-  int textH = (bh > 0) ? bh : (labelSize * 7);
+  auto redrawAnalogRow = [&](const char *rowMapStr, int rowY, bool isTopRow) {
+    char tempMap[34];
+    strncpy(tempMap, rowMapStr, 33);
+    tempMap[33] = '\0';
+    int itemCount = 0;
+    for (char *p = tempMap; *p; p++) {
+      if (*p == ',')
+        itemCount++;
+    }
+    if (strlen(tempMap) > 0)
+      itemCount++;
+    if (itemCount <= 0)
+      return;
+
+    int dynColWidth = w / itemCount;
+    int dynMaxChars = rowLabelMaxChars(fontStyle, itemCount);
+    int maxStripW = dynColWidth - 2;
+
+    char *saveptr = NULL;
+    char *token = strtok_r(tempMap, ",", &saveptr);
+    int i = 0;
+    while (token != NULL) {
+      if (token[0] == 'A' || token[0] == 'a') {
+        int ainIdx = atoi(&token[1]) - 1;
+        if (ainIdx >= 0 && ainIdx < MAX_ANALOG_INPUTS &&
+            analogInputs[ainIdx].enabled) {
+          char label[11];
+          getInputLabel(label, sizeof(label), token, dynMaxChars);
+          applyConfiguredFont(fontStyle, 0, labelSize);
+          int16_t bx, by;
+          uint16_t bw, bh;
+          displayPtr->getTextBounds(label, 0, 0, &bx, &by, &bw, &bh);
+          int textH = (bh > 0) ? bh : (labelSize * 7);
+
+          int colStart = i * dynColWidth;
+          int stripX = isPillMode ? (colStart + 1) : colStart;
+          int stripY = 0;
+          if (isPillMode) {
+            int pillH = textH + 6;
+            int pillY = rowY;
+            if (!isTopRow && (pillY + pillH > h)) {
+              pillY = h - pillH;
+            }
+            stripY = isTopRow ? (pillY + pillH) : (pillY - stripH - 1);
+          } else {
+            stripY = isTopRow ? (rowY + textH + 2) : (rowY - stripH - 2);
+          }
+          if (stripY < 0)
+            stripY = 0;
+
+          uint8_t *rgb = analogInputs[ainIdx].rgb;
+          uint16_t color = rgbTo565(rgb[0], rgb[1], rgb[2]);
+          float percent =
+              constrain(analogInputs[ainIdx].smoothedValue / 4095.0f, 0.0f, 1.0f);
+          int stripW = (int)(maxStripW * percent);
+          if (stripW < 1 && percent > 0.01f)
+            stripW = 1;
+
+          displayPtr->fillRect(stripX, stripY, maxStripW, stripH, ST7735_BLACK);
+          if (stripW > 0) {
+            displayPtr->fillRect(stripX, stripY, stripW, stripH, color);
+          }
+        }
+      }
+      token = strtok_r(NULL, ",", &saveptr);
+      i++;
+    }
+  };
+
+  if (oledConfig.main.showTopRow) {
+    redrawAnalogRow(oledConfig.main.topRowMap, topRowY, true);
+  }
+  if (oledConfig.main.showBottomRow) {
+    redrawAnalogRow(oledConfig.main.bottomRowMap, bottomRowY, false);
+  }
   displayPtr->setFont(NULL);
-
-  // Process top row
-  char tempMap[34];
-  strncpy(tempMap, oledConfig.main.topRowMap, 33);
-  tempMap[33] = '\0';
-  int itemCount = 0;
-  char *p = tempMap;
-  while (*p) {
-    if (*p == ',')
-      itemCount++;
-    p++;
-  }
-  if (strlen(tempMap) > 0)
-    itemCount++;
-
-  if (itemCount > 0) {
-    int dynColWidth = w / itemCount;
-
-    char *token = strtok(tempMap, ",");
-    int i = 0;
-    while (token != NULL) {
-      // Check if analog input
-      if (token[0] == 'A' || token[0] == 'a') {
-        int ainIdx = atoi(&token[1]) - 1;
-        if (ainIdx >= 0 && ainIdx < MAX_ANALOG_INPUTS &&
-            analogInputs[ainIdx].enabled) {
-          uint8_t *rgb = analogInputs[ainIdx].rgb;
-          uint16_t color =
-              ((rgb[0] >> 3) << 11) | ((rgb[1] >> 2) << 5) | (rgb[2] >> 3);
-          int stripY = isPillMode ? (topRowY + textH + 6) : (topRowY + textH + 2);
-          int maxStripW = dynColWidth - 2;
-          float percent = analogInputs[ainIdx].smoothedValue / 4095.0f;
-          int stripW = (int)(maxStripW * percent);
-          if (stripW < 1 && percent > 0.01f)
-            stripW = 1;
-          // Clear strip area first (black), then draw filled portion
-          int colStart = i * dynColWidth;
-          displayPtr->fillRect(colStart, stripY, maxStripW, stripH,
-                               ST7735_BLACK);
-          displayPtr->fillRect(colStart, stripY, stripW, stripH, color);
-        }
-      }
-      token = strtok(NULL, ",");
-      i++;
-    }
-  }
-
-  // Process bottom row
-  strncpy(tempMap, oledConfig.main.bottomRowMap, 33);
-  tempMap[33] = '\0';
-  itemCount = 0;
-  p = tempMap;
-  while (*p) {
-    if (*p == ',')
-      itemCount++;
-    p++;
-  }
-  if (strlen(tempMap) > 0)
-    itemCount++;
-
-  if (itemCount > 0) {
-    int dynColWidth = w / itemCount;
-
-    char *token = strtok(tempMap, ",");
-    int i = 0;
-    while (token != NULL) {
-      // Check if analog input
-      if (token[0] == 'A' || token[0] == 'a') {
-        int ainIdx = atoi(&token[1]) - 1;
-        if (ainIdx >= 0 && ainIdx < MAX_ANALOG_INPUTS &&
-            analogInputs[ainIdx].enabled) {
-          uint8_t *rgb = analogInputs[ainIdx].rgb;
-          uint16_t color =
-              ((rgb[0] >> 3) << 11) | ((rgb[1] >> 2) << 5) | (rgb[2] >> 3);
-          int stripY = isPillMode ? (bottomRowY - 2 - stripH - 1) : (bottomRowY - stripH - 2);
-          if (stripY < 0) stripY = 0;
-          int maxStripW = dynColWidth - 2;
-          float percent = analogInputs[ainIdx].smoothedValue / 4095.0f;
-          int stripW = (int)(maxStripW * percent);
-          if (stripW < 1 && percent > 0.01f)
-            stripW = 1;
-          // Clear strip area first (black), then draw filled portion
-          int colStart = i * dynColWidth;
-          displayPtr->fillRect(colStart, stripY, maxStripW, stripH,
-                               ST7735_BLACK);
-          displayPtr->fillRect(colStart, stripY, stripW, stripH, color);
-        }
-      }
-      token = strtok(NULL, ",");
-      i++;
-    }
-  }
 }
 
 void displayTapTempoMode() {
@@ -1386,6 +1396,8 @@ void displayButtonName() {
 }
 
 void displayMenu() {
+  if (displayPtr == nullptr || oledConfig.type == OLED_NONE)
+    return;
   clearDisplayBuffer();
   displayPtr->setTextColor(DISPLAY_WHITE);
 
@@ -1429,12 +1441,13 @@ void displayMenu() {
   strncpy(menuItems[10], "Name Font Size", 25);
   snprintf(menuItems[11], 25, "Wifi %s at Boot",
            systemConfig.wifiOnAtBoot ? "ON" : "OFF");
-  // MIDI Mode display - includes USB option for ESP32-S3, EDIT for config mode
-  const char *midiModeStr = bleConfigMode                             ? "EDIT"
-                            : systemConfig.bleMode == MIDI_USB_ONLY   ? "USB"
-                            : systemConfig.bleMode == BLE_CLIENT_ONLY ? "CLIENT"
-                            : systemConfig.bleMode == BLE_DUAL_MODE   ? "DUAL"
-                                                                    : "SERVER";
+  // MIDI Mode display - includes USB Host & USB DAW options for ESP32-S3, EDIT for config mode
+  const char *midiModeStr = bleConfigMode                               ? "EDIT"
+                            : systemConfig.bleMode == MIDI_USB_ONLY     ? "USB HOST"
+                            : systemConfig.bleMode == MIDI_USB_DEVICE   ? "USB DAW"
+                            : systemConfig.bleMode == BLE_CLIENT_ONLY   ? "CLIENT"
+                            : systemConfig.bleMode == BLE_DUAL_MODE     ? "DUAL"
+                                                                        : "SERVER";
   snprintf(menuItems[12], 25, "MIDI Mode: %s", midiModeStr);
   snprintf(menuItems[13], 25, "Analog Debug %s",
            systemConfig.debugAnalogIn ? "ON" : "OFF");
@@ -1684,6 +1697,8 @@ void rgbToHsv(uint8_t r, uint8_t g, uint8_t b, int *h, int *s, int *v) {
 }
 
 void displayEditMenu() {
+  if (displayPtr == nullptr || oledConfig.type == OLED_NONE)
+    return;
   clearDisplayBuffer();
   displayPtr->setTextColor(DISPLAY_WHITE);
   displayPtr->setTextSize(1);
@@ -2021,13 +2036,14 @@ void displayEditMenu() {
 // Press encoder button to exit back to menu
 // ============================================================================
 void displayAnalogDebug() {
+  if (displayPtr == nullptr || oledConfig.type == OLED_NONE)
+    return;
   clearDisplayBuffer();
   displayPtr->setTextColor(DISPLAY_WHITE);
 
   bool is32 = (oledConfig.type == OLED_128X32);
   bool is128 = (oledConfig.type == TFT_128X128);
   bool is160 = (oledConfig.type == TFT_128X160);
-  int screenHeight = is160 ? 160 : (is128 ? 128 : (is32 ? 32 : 64));
 
   // Header
   displayPtr->setTextSize(1);
@@ -2063,7 +2079,7 @@ void displayAnalogDebug() {
   int colWidth = SCREEN_WIDTH / cols; // 64 pixels per column
   int startY = 10;                    // Below header
   int lineHeight = is32 ? 10 : 7;     // Tighter for 128x64 to fit 8 rows
-  int maxRows = is32 ? 2 : 8;         // 8 rows x 2 cols = 16 values for 128x64
+  int maxRows = is160 ? 16 : (is128 ? 12 : (is32 ? 2 : 8));
 
   int col = 0;
   int row = 0;
@@ -2101,11 +2117,11 @@ void displayAnalogDebug() {
 }
 
 void updateLeds() {
-  // USB MIDI MODE: LEDs are disabled on ESP32-S3 (RMT/USB hardware conflict)
+  // USB MIDI MODES: LEDs are disabled on ESP32-S3 (RMT/USB hardware conflict)
   // strip.begin() was never called, so skip all LED processing
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
-    return; // LEDs disabled in USB MIDI mode
+  if (isUsbMode(systemConfig.bleMode)) {
+    return; // LEDs disabled in USB MIDI modes
   }
 #endif
 
@@ -2115,12 +2131,13 @@ void updateLeds() {
 
   // Skip LED updates when heap is critically low
   // Threshold lowered for TFT+BLE configs which use more memory (~12KB typical)
-  int heapThreshold = isWifiOn ? 8000 : 10000;
+  uint32_t heapThreshold = isWifiOn ? 8000U : 10000U;
   if (ESP.getFreeHeap() < heapThreshold) {
     static unsigned long lastHeapWarn = 0;
     if (millis() - lastHeapWarn > 5000) { // Only warn every 5 seconds
-      Serial.printf("LED update skipped: heap %d < %d\n", ESP.getFreeHeap(),
-                    heapThreshold);
+      Serial.printf("LED update skipped: heap %lu < %lu\n",
+                    (unsigned long)ESP.getFreeHeap(),
+                    (unsigned long)heapThreshold);
       lastHeapWarn = millis();
     }
     return; // Safety: prevent crash from memory pressure
@@ -2261,8 +2278,8 @@ void updateLeds() {
 
 void updateIndividualLed(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
-    return; // LEDs disabled in USB MIDI mode (RMT/USB hardware conflict)
+  if (isUsbMode(systemConfig.bleMode)) {
+    return; // LEDs disabled in USB MIDI modes (RMT/USB hardware conflict)
   }
 #endif
   if (index >= strip.numPixels())
@@ -2273,8 +2290,8 @@ void updateIndividualLed(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
 
 void blinkAllLeds() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
-    return; // LEDs disabled in USB MIDI mode (RMT/USB hardware conflict)
+  if (isUsbMode(systemConfig.bleMode)) {
+    return; // LEDs disabled in USB MIDI modes (RMT/USB hardware conflict)
   }
 #endif
   uint16_t numPixels = strip.numPixels();
@@ -2305,14 +2322,20 @@ void blinkAllLeds() {
 
 void blinkTapButton(int buttonIndex) {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
-    return; // LEDs disabled in USB MIDI mode (RMT/USB hardware conflict)
+  if (isUsbMode(systemConfig.bleMode)) {
+    return; // LEDs disabled in USB MIDI modes (RMT/USB hardware conflict)
   }
 #endif
+  if (buttonIndex < 0 || buttonIndex >= MAX_BUTTONS ||
+      strip.numPixels() == 0) {
+    return;
+  }
   // Blink only the tap tempo button's LED using configurable brightness
   uint8_t lpb = systemConfig.ledsPerButton;
   if (lpb < 1)
     lpb = 1;
+  if (lpb > 32)
+    lpb = 32;
 
   // Calculate white color at configured brightness
   uint8_t tapBright = constrain(ledBrightnessTap, 0, 255);
@@ -2500,6 +2523,7 @@ void initDisplayHardware() {
 
     if (!oled->begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
       Serial.println(F("SSD1306 allocation failed (re-init)"));
+      delete oled;
       return;
     }
 

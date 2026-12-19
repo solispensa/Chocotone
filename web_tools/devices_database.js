@@ -620,7 +620,7 @@ const FULL_CONFIGS = {
             "brightnessDim": 20,
             "brightnessTap": 240,
             "analogInputCount": 4,
-            "batteryAdcPin": 3,
+            "batteryAdcPin": 0,
             "oled": {
                 "type": "128x128",
                 "sdaPin": -1,
@@ -642,7 +642,7 @@ const FULL_CONFIGS = {
                         "bottomRowMap": "1,2,3,4",
                         "showColorStrips": true,
                         "statusAlign": 1,
-                        "showBattery": true,
+                        "showBattery": false,
                         "batteryX": 57,
                         "batteryY": 86
                     }
@@ -657,7 +657,7 @@ const FULL_CONFIGS = {
             { "index": 0, "pin": 4, "name": "A1", "rgb": "#f59e0b", "messages": [{ "type": "SYSEX_SCROLL", "data1": 1 }] },
             { "index": 1, "pin": 5, "name": "A2", "rgb": "#22c55e", "messages": [{ "type": "SYSEX_SCROLL", "data1": 2 }] },
             { "index": 2, "pin": 7, "name": "A3", "rgb": "#3b82f6", "messages": [{ "type": "CC", "data1": 11 }] },
-            { "index": 3, "pin": 33, "name": "A4", "rgb": "#a855f7", "messages": [{ "type": "CC", "data1": 11 }] }
+            { "index": 3, "pin": 6, "name": "A4", "rgb": "#a855f7", "messages": [{ "type": "CC", "data1": 11 }] }
         ]
     },
     "Default (8-btn SPM)": {
@@ -811,7 +811,7 @@ const FULL_CONFIGS = {
             apSSID: "CHOCOTONE",
             apPassword: "12345678",
             buttonCount: 10,
-            buttonPins: "14,27,26,25,33,32,16,17",
+            buttonPins: "14,27,26,25,33,32,16,17,4,2",
             ledPin: 15,
             ledsPerButton: 1,
             ledMap: "0,1,2,3,7,6,5,4,8,9",
@@ -835,7 +835,7 @@ const FULL_CONFIGS = {
                     {
                         name: "P2", ledMode: "MOMENTARY", inSelectionGroup: true, messages: [
                             { action: "PRESS", type: "SYSEX", channel: 1, data1: 0, data2: 2, rgb: "#4bca07", label: "", partner: -16, sysex: "f00400000100000006010104030002000000000000f7" },
-                            { action: "LONG_PRESS", type: "PRESET_2", channel: 1, data1: 44, data2: 0, rgb: "#3f67ff", label: "", partner: 0, holdMs: 0 }
+                            { action: "LONG_PRESS", type: "PRESET_2", channel: 1, data1: 44, data2: 0, rgb: "#3f67ff", label: "", partner: 0, holdMs: 500 }
                         ]
                     },
                     {

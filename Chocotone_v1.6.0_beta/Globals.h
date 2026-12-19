@@ -19,13 +19,18 @@ enum DeviceType : uint8_t;
 // v3.0 ACTION-BASED DATA STRUCTURES
 // ============================================
 
-// MIDI Mode Configuration (was BleMode - now includes USB MIDI)
+// MIDI Mode Configuration (was BleMode - now includes USB Host & USB Device)
 enum MidiMode {
-  MIDI_BLE_CLIENT, // Connect to SPM (BLE client mode)
-  MIDI_BLE_SERVER, // Accept connections from DAW/Apps (BLE server mode)
-  MIDI_BLE_DUAL,   // Both BLE client and server active
-  MIDI_USB_ONLY // USB MIDI only (ESP32-S3) - LEDs update only on preset change
+  MIDI_BLE_CLIENT = 0, // Connect to SPM/GP-5 via BLE Client
+  MIDI_BLE_SERVER = 1, // Accept connections from DAW/Apps via BLE Server
+  MIDI_BLE_DUAL = 2,   // Both BLE client and server active
+  MIDI_USB_ONLY = 3,   // Direct USB-C Host -> Pedal (Pocket Master / GP-5) on ESP32-S3
+  MIDI_USB_DEVICE = 4  // USB MIDI Device -> PC/Mac/iPad DAW on ESP32-S3
 };
+
+inline bool isUsbMode(MidiMode m) {
+  return m == MIDI_USB_ONLY || m == MIDI_USB_DEVICE;
+}
 
 // Backward compatibility with existing code using BleMode
 #define BleMode MidiMode
@@ -450,6 +455,7 @@ extern bool effectStates[EFFECT_BLOCK_COUNT_MAX]; // Unified effect states for
                                                   // all devices
 extern bool spmStateReceived; // Flag: state was received from device
 extern unsigned long lastSpmStateRequest; // Debounce state requests
+extern volatile bool deferredStateRequest; // Retry state request after debounce
 
 // ============================================
 // OLED HEALTH MONITORING
@@ -517,6 +523,17 @@ inline bool hasAction(ButtonConfig &btn, ActionType actionType) {
 inline int8_t getComboPartner(ButtonConfig &btn) {
   ActionMessage *combo = findAction(btn, ACTION_COMBO);
   return combo ? combo->combo.partner : -1;
+}
+
+// Sync 1D ledToggleState[] with the active preset's per-button toggle states
+inline void syncPresetToggleStates() {
+  int p = constrain(currentPreset, 0, CHOCO_MAX_PRESETS - 1);
+  for (int b = 0; b < MAX_BUTTONS; b++) {
+    ledToggleState[b] =
+        (buttonConfigs[p][b].ledMode == LED_TOGGLE)
+            ? buttonConfigs[p][b].isAlternate
+            : false;
+  }
 }
 
 #endif

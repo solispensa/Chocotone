@@ -63,6 +63,7 @@ scratch_*
 
 
 
-# Archive (old versions kept for reference)
-archive/
+# Archive (old versions kept for reference; expose README and hosted legacy v1.4 editor)
+archive/*
 !archive/README.md
+!archive/chocotone_midi_editor_v1.4.html

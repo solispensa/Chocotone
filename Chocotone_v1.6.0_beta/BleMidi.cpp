@@ -2,6 +2,7 @@
 #include "GP5Protocol.h"
 #include "Storage.h"
 #include "UI_Display.h"
+#include "UsbHostMidi.h"
 #include "WebInterface.h"
 #include "delay_time_sysex.h"
 #include "esp_gap_ble_api.h"
@@ -17,6 +18,18 @@
 extern USBMIDI usbMidi; // Defined in .ino
 #endif
 
+bool isMidiClientConnected() {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    return isUsbHostMidiConnected();
+  }
+  if (systemConfig.bleMode == MIDI_USB_DEVICE) {
+    return tud_midi_mounted();
+  }
+#endif
+  return clientConnected && (pRemoteCharacteristic != nullptr);
+}
+
 #define MIDI_SERVICE_UUID "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
 #define MIDI_CHARACTERISTIC_UUID "7772e5db-3868-4112-a1a9-f2669d106bf3"
 
@@ -30,7 +43,6 @@ extern USBMIDI usbMidi; // Defined in .ino
 // Forward Declarations
 static void notifyCallback(BLERemoteCharacteristic *pBLERemoteCharacteristic,
                            uint8_t *pData, size_t length, bool isNotify);
-static void serverMidiCallback(BLECharacteristic *pCharacteristic);
 void applyGp5PresetToButtons(
     uint8_t gp5ActivePreset); // Forward declaration for GP5 preset sync
 
@@ -527,15 +539,21 @@ void sendMidiNoteOn(byte ch, byte n, byte v) {
   if (ch > 16)
     ch = 16;
 
-  // USB MIDI: Send via USB
-  // IMPORTANT: Serial.printf MUST be before usbMidi calls - they share the
-  // same TinyUSB stack and interleaving causes MIDI endpoint blocking
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!isUsbHostMidiConnected()) {
+      return;
+    }
+    sendUsbHostMidiPacket(0x09, (uint8_t)(0x90 | ((ch - 1) & 0x0F)), n & 0x7F,
+                          v & 0x7F);
+    Serial.printf("→ USB Host: Note On Ch%d N%d V%d\n", ch, n, v);
+    return;
+  }
+  if (systemConfig.bleMode == MIDI_USB_DEVICE) {
     if (!tud_midi_mounted()) {
       return;
     }
-    Serial.printf("→ USB: Note On Ch%d N%d V%d\n", ch, n, v);
+    Serial.printf("→ USB DAW: Note On Ch%d N%d V%d\n", ch, n, v);
     usbMidi.noteOn(n, v, ch);
     yield();
     return;
@@ -569,13 +587,21 @@ void sendMidiNoteOff(byte ch, byte n, byte v) {
   if (ch > 16)
     ch = 16;
 
-  // USB MIDI: Send via USB
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!isUsbHostMidiConnected()) {
+      return;
+    }
+    sendUsbHostMidiPacket(0x08, (uint8_t)(0x80 | ((ch - 1) & 0x0F)), n & 0x7F,
+                          v & 0x7F);
+    Serial.printf("→ USB Host: Note Off Ch%d N%d V%d\n", ch, n, v);
+    return;
+  }
+  if (systemConfig.bleMode == MIDI_USB_DEVICE) {
     if (!tud_midi_mounted()) {
       return;
     }
-    Serial.printf("→ USB: Note Off Ch%d N%d V%d\n", ch, n, v);
+    Serial.printf("→ USB DAW: Note Off Ch%d N%d V%d\n", ch, n, v);
     usbMidi.noteOff(n, v, ch);
     yield();
     return;
@@ -604,13 +630,21 @@ void sendMidiCC(byte ch, byte n, byte v) {
   if (ch > 16)
     ch = 16;
 
-  // USB MIDI: Send via USB
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!isUsbHostMidiConnected()) {
+      return;
+    }
+    sendUsbHostMidiPacket(0x0B, (uint8_t)(0xB0 | ((ch - 1) & 0x0F)), n & 0x7F,
+                          v & 0x7F);
+    Serial.printf("→ USB Host: CC Ch%d N%d V%d\n", ch, n, v);
+    return;
+  }
+  if (systemConfig.bleMode == MIDI_USB_DEVICE) {
     if (!tud_midi_mounted()) {
       return;
     }
-    Serial.printf("→ USB: CC Ch%d N%d V%d\n", ch, n, v);
+    Serial.printf("→ USB DAW: CC Ch%d N%d V%d\n", ch, n, v);
     usbMidi.controlChange(n, v, ch);
     yield();
     return;
@@ -639,13 +673,21 @@ void sendMidiPC(byte ch, byte n) {
   if (ch > 16)
     ch = 16;
 
-  // USB MIDI: Send via USB
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!isUsbHostMidiConnected()) {
+      return;
+    }
+    sendUsbHostMidiPacket(0x0C, (uint8_t)(0xC0 | ((ch - 1) & 0x0F)), n & 0x7F,
+                          0x00);
+    Serial.printf("→ USB Host: PC Ch%d P%d\n", ch, n);
+    return;
+  }
+  if (systemConfig.bleMode == MIDI_USB_DEVICE) {
     if (!tud_midi_mounted()) {
       return;
     }
-    Serial.printf("→ USB: PC Ch%d P%d\n", ch, n);
+    Serial.printf("→ USB DAW: PC Ch%d P%d\n", ch, n);
     usbMidi.programChange(n, ch);
     yield();
     return;
@@ -693,7 +735,7 @@ void sendDelayTime(int delayMs) {
   int actualDelay = pgm_read_word(&DELAY_TIME_LOOKUP[closestIdx].delayMs);
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+  if (isUsbMode(systemConfig.bleMode)) {
     sendSysex(sysex, 38);
     Serial.printf("→ USB: Delay Time = %dms (requested: %dms)\n", actualDelay,
                   delayMs);
@@ -736,14 +778,30 @@ void sendSysex(const uint8_t *data, size_t length) {
   if (data == nullptr || length == 0) {
     return;
   }
-  // USB MIDI: Send via TinyUSB MIDI stream writer (packs 3 bytes per 4-byte
-  // USB-MIDI Event Packet using spec-compliant CIN 0x04 / 0x05 / 0x06 / 0x07)
+
+  // Strip optional 0x80 0x80 BLE-MIDI timestamp header if user pasted a BLE hex string
+  if (length >= 4 && data[0] == 0x80 && data[1] == 0x80 && data[2] == 0xF0) {
+    data += 2;
+    length -= 2;
+  }
+
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
+  // Direct USB-C Host -> Pedal (Pocket Master / GP-5)
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    if (!isUsbHostMidiConnected()) {
+      return;
+    }
+    if (sendUsbHostMidiSysex(data, length)) {
+      Serial.printf("→ USB Host: SysEx (%d bytes)\n", (int)length);
+    }
+    return;
+  }
+  // USB MIDI Device -> Computer / DAW
+  if (systemConfig.bleMode == MIDI_USB_DEVICE) {
     if (!tud_midi_mounted()) {
       return;
     }
-    Serial.printf("→ USB: SysEx (%d bytes)\n", (int)length);
+    Serial.printf("→ USB DAW: SysEx (%d bytes)\n", (int)length);
     size_t sent = 0;
     unsigned long startMs = millis();
     while (sent < length && (millis() - startMs < 50)) {
@@ -761,16 +819,40 @@ void sendSysex(const uint8_t *data, size_t length) {
   }
 #endif
 
-  if (!clientConnected || !pRemoteCharacteristic)
+  bool canSendClient =
+      isBleClientEnabled() && clientConnected && (pRemoteCharacteristic != nullptr);
+  bool canSendServer = isBleServerEnabled() && serverConnected &&
+                       (pServerMidiCharacteristic != nullptr);
+  if (!canSendClient && !canSendServer) {
     return;
+  }
 
-  // BLE MIDI SysEx needs timestamps
-  uint8_t blePacket[length + 2];
+  // BLE MIDI SysEx needs 0x80 0x80 header+timestamp prefix
+  uint8_t stackPacket[260];
+  uint8_t *blePacket = stackPacket;
+  bool heapAllocated = false;
+  if (length + 2 > sizeof(stackPacket)) {
+    blePacket = (uint8_t *)malloc(length + 2);
+    if (!blePacket) {
+      return;
+    }
+    heapAllocated = true;
+  }
+
   blePacket[0] = 0x80; // Timestamp high
   blePacket[1] = 0x80; // Timestamp low
   memcpy(blePacket + 2, data, length);
 
-  pRemoteCharacteristic->writeValue(blePacket, length + 2, false);
+  if (canSendClient) {
+    pRemoteCharacteristic->writeValue(blePacket, length + 2, false);
+  }
+  if (canSendServer) {
+    sendMidiToServer(blePacket, length + 2);
+  }
+
+  if (heapAllocated) {
+    free(blePacket);
+  }
 
   Serial.print("SysEx sent (");
   Serial.print(length);
@@ -848,19 +930,39 @@ void sendMidiPCToServer(byte ch, byte n) {
 }
 
 void clearBLEBonds() {
+  if (!BLEDevice::getInitialized()) {
+    Serial.println("BLE not initialized - skipping bond clear");
+    return;
+  }
   int devNum = esp_ble_get_bond_device_num();
+  if (devNum <= 0) {
+    Serial.println("BLE Bonds Cleared (0 bonded devices)");
+    return;
+  }
   esp_ble_bond_dev_t *dev_list =
       (esp_ble_bond_dev_t *)malloc(sizeof(esp_ble_bond_dev_t) * devNum);
-  esp_ble_get_bond_device_list(&devNum, dev_list);
-  for (int i = 0; i < devNum; i++) {
-    esp_ble_remove_bond_device(dev_list[i].bd_addr);
+  if (!dev_list) {
+    return;
+  }
+  if (esp_ble_get_bond_device_list(&devNum, dev_list) == ESP_OK) {
+    for (int i = 0; i < devNum; i++) {
+      esp_ble_remove_bond_device(dev_list[i].bd_addr);
+    }
   }
   free(dev_list);
   Serial.println("BLE Bonds Cleared");
 }
 
-// Buffer for incoming SysEx
-volatile bool sysexReceived = false;
+// Lock-free SPSC ring buffer for incoming BLE notifications (Core 0 -> Core 1)
+// Holds up to 8 packets so multi-chunk GP-5 / SPM preset dumps never drop chunks
+// while the main loop is rendering SPI TFT / I2C OLED frames.
+static constexpr uint8_t BLE_RX_RING_SLOTS = 8;
+static uint8_t s_bleRxRing[BLE_RX_RING_SLOTS][256];
+static uint16_t s_bleRxLen[BLE_RX_RING_SLOTS];
+static volatile uint8_t s_bleRxHead = 0;
+static volatile uint8_t s_bleRxTail = 0;
+
+// Working buffer for processBufferedSysex() (Core 1 only)
 uint8_t sysexBuffer[256];
 size_t sysexLen = 0;
 
@@ -907,25 +1009,29 @@ void processBufferedSysex() {
       size_t dataStart = 11;                     // Skip header bytes
       size_t dataLen = sysexLen - dataStart - 1; // Exclude F7 end
 
-      // Reset accumulator on first chunk
+      // Reset accumulator on first chunk; enforce sequential chunk order
       if (chunkIndex == 0) {
         gp5PresetDataLen = 0;
-      }
-
-      // Accumulate data
-      if (gp5PresetDataLen + dataLen < sizeof(gp5PresetData)) {
-        memcpy(gp5PresetData + gp5PresetDataLen, sysexBuffer + dataStart,
-               dataLen);
-        gp5PresetDataLen += dataLen;
+        lastChunkIndex = 0;
+      } else if (lastChunkIndex == 0xFF || chunkIndex != lastChunkIndex + 1) {
+        gp5PresetDataLen = 0;
+        lastChunkIndex = 0xFF;
+        deferredStateRequest = true;
+        return;
+      } else {
         lastChunkIndex = chunkIndex;
       }
 
-      // Check for final chunk (148 bytes instead of 212, or chunk index 04)
-      // Reference: bytes[7]==0, bytes[8]==4 and length==148 is the last chunk
-      bool isFinalChunk =
-          (sysexLen < 160 && sysexBuffer[7] == 0x00 && sysexBuffer[8] == 0x04);
+      // Accumulate data (guard against malformed short packet)
+      if (sysexLen > dataStart + 1 &&
+          gp5PresetDataLen + dataLen < sizeof(gp5PresetData)) {
+        memcpy(gp5PresetData + gp5PresetDataLen, sysexBuffer + dataStart,
+               dataLen);
+        gp5PresetDataLen += dataLen;
+      }
 
-      if (isFinalChunk && gp5PresetDataLen >= 144) {
+      // Final chunk: index 04 (typically 148 bytes instead of 212)
+      if (isFinalChunk && sysexLen < 160 && gp5PresetDataLen >= 144) {
         // Parse effect states from accumulated data
         extern bool effectStates[10]; // From Globals
 
@@ -950,6 +1056,7 @@ void processBufferedSysex() {
 
         // Reset for next request
         gp5PresetDataLen = 0;
+        lastChunkIndex = 0xFF;
       }
       return; // Processed GP5 chunk
     }
@@ -1164,55 +1271,173 @@ void processBufferedSysex() {
 }
 
 void checkForSysex() {
-  if (sysexReceived) {
-    sysexReceived = false;
-    processBufferedSysex();
+  uint8_t processed = 0;
+  while (s_bleRxTail != s_bleRxHead && processed < BLE_RX_RING_SLOTS) {
+    uint8_t tail = s_bleRxTail;
+    size_t len = s_bleRxLen[tail];
+    if (len > 0 && len <= sizeof(sysexBuffer)) {
+      memcpy(sysexBuffer, s_bleRxRing[tail], len);
+      sysexLen = len;
+    } else {
+      sysexLen = 0;
+    }
+    s_bleRxTail = (tail + 1) & (BLE_RX_RING_SLOTS - 1);
+    processed++;
+    if (sysexLen > 0) {
+      processBufferedSysex();
+    }
   }
 }
 
 void handleUsbMidiRx() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode != MIDI_USB_ONLY || !tud_midi_mounted()) {
+  if (!isUsbMode(systemConfig.bleMode)) {
     return;
   }
-  midiEventPacket_t rxPkt;
+
+  // Trigger initial preset state sync shortly after Pocket Master / GP-5 connects over USB Host
+  if (systemConfig.bleMode == MIDI_USB_ONLY && consumeUsbHostInitialSyncDue()) {
+    if (presetSyncMode[currentPreset] != SYNC_NONE) {
+      Serial.println("USB Host Sync: Requesting initial preset state...");
+      requestPresetState();
+    }
+  }
+
+  if (systemConfig.bleMode == MIDI_USB_DEVICE && !tud_midi_mounted()) {
+    return;
+  }
+
+  // Reassembly state for multi-packet USB-MIDI 1.0 SysEx streams (CIN 0x04..0x07)
+  // Pre-fills 0x80, 0x80 at [0],[1] so processBufferedSysex() uses identical offsets to BLE!
+  static uint8_t usbSysexAccum[256];
+  static size_t usbSysexLen = 0;
+  static bool usbInSysex = false;
+  static bool usbSysexOverflow = false;
+
+  auto appendSysexByte = [&](uint8_t b) {
+    if (b == 0xF0) {
+      usbSysexAccum[0] = 0x80;
+      usbSysexAccum[1] = 0x80;
+      usbSysexAccum[2] = 0xF0;
+      usbSysexLen = 3;
+      usbInSysex = true;
+      usbSysexOverflow = false;
+      return;
+    }
+    if (!usbInSysex) {
+      return;
+    }
+    if (usbSysexLen < sizeof(usbSysexAccum)) {
+      usbSysexAccum[usbSysexLen++] = b;
+    } else {
+      usbSysexOverflow = true;
+    }
+  };
+
+  auto finalizeUsbSysex = [&]() {
+    if (usbInSysex && !usbSysexOverflow && usbSysexLen >= 4 &&
+        usbSysexAccum[usbSysexLen - 1] == 0xF7) {
+      memcpy(sysexBuffer, usbSysexAccum, usbSysexLen);
+      sysexLen = usbSysexLen;
+      processBufferedSysex();
+    }
+    usbInSysex = false;
+    usbSysexLen = 0;
+    usbSysexOverflow = false;
+  };
+
   bool uiDirty = false;
   int packetsRead = 0;
-  // Drain up to 32 packets per loop iteration so host OUT endpoint never stalls
-  while (packetsRead < 32 && usbMidi.readPacket(&rxPkt)) {
-    packetsRead++;
-    uint8_t cin = rxPkt.header & 0x0F;
-    uint8_t status = rxPkt.byte1 & 0xF0;
-    uint8_t msgCh = (rxPkt.byte1 & 0x0F) + 1;
-    uint8_t d1 = rxPkt.byte2;
-    uint8_t d2 = rxPkt.byte3;
+  const int maxPackets = (systemConfig.bleMode == MIDI_USB_ONLY) ? 256 : 64;
 
-    // 1. Incoming Program Change (0..3) on configured MIDI channel switches Chocotone Preset 1..4
-    if (cin == MIDI_CIN_PROGRAM_CHANGE || status == 0xC0) {
-      if (msgCh == systemConfig.midiChannel && d1 < presetCount && d1 < CHOCO_MAX_PRESETS) {
-        if (currentPreset != d1) {
-          currentPreset = d1;
-          usbMidiLedUpdatePending = true;
-          uiDirty = true;
-          Serial.printf("← USB MIDI: Switched to Preset P%d via PC#%d\n", currentPreset + 1, d1);
+  while (packetsRead < maxPackets) {
+    uint8_t raw[4];
+    if (systemConfig.bleMode == MIDI_USB_ONLY) {
+      if (!popUsbHostMidiRxPacket(raw)) {
+        break;
+      }
+    } else {
+      midiEventPacket_t rxPkt;
+      if (!usbMidi.readPacket(&rxPkt)) {
+        break;
+      }
+      raw[0] = rxPkt.header;
+      raw[1] = rxPkt.byte1;
+      raw[2] = rxPkt.byte2;
+      raw[3] = rxPkt.byte3;
+    }
+    packetsRead++;
+
+    uint8_t cin = raw[0] & 0x0F;
+    uint8_t b1 = raw[1];
+    uint8_t b2 = raw[2];
+    uint8_t b3 = raw[3];
+
+    // 1. USB-MIDI 1.0 SysEx Event Packets (Pocket Master / GP-5 preset dumps & updates)
+    if (cin == 0x04) { // SysEx starts or continues (3 bytes)
+      appendSysexByte(b1);
+      appendSysexByte(b2);
+      appendSysexByte(b3);
+      continue;
+    } else if (cin == 0x05) { // SysEx ends with 1 byte (or 1-byte System Common)
+      if (usbInSysex || b1 == 0xF7) {
+        appendSysexByte(b1);
+        finalizeUsbSysex();
+        continue;
+      }
+    } else if (cin == 0x06) { // SysEx ends with 2 bytes
+      appendSysexByte(b1);
+      appendSysexByte(b2);
+      finalizeUsbSysex();
+      continue;
+    } else if (cin == 0x07) { // SysEx ends with 3 bytes
+      appendSysexByte(b1);
+      appendSysexByte(b2);
+      appendSysexByte(b3);
+      finalizeUsbSysex();
+      continue;
+    }
+
+    uint8_t status = b1 & 0xF0;
+    uint8_t msgCh = (b1 & 0x0F) + 1;
+
+    // 2. Incoming Program Change:
+    //    - In USB DAW (MIDI_USB_DEVICE) mode, PC 0..3 switches Chocotone Preset 1..4
+    //    - In USB Host (MIDI_USB_ONLY) mode, PC comes from the guitar pedal
+    //      changing patches — re-sync pedal block states without hijacking bank!
+    if (cin == 0x0C || status == 0xC0) {
+      if (systemConfig.bleMode == MIDI_USB_DEVICE) {
+        if (msgCh == systemConfig.midiChannel && b2 < presetCount &&
+            b2 < CHOCO_MAX_PRESETS) {
+          if (currentPreset != b2) {
+            currentPreset = b2;
+            syncPresetToggleStates();
+            usbMidiLedUpdatePending = true;
+            uiDirty = true;
+            Serial.printf("← USB DAW: Switched to Preset P%d via PC#%d\n",
+                          currentPreset + 1, b2);
+          }
+        }
+      } else if (systemConfig.bleMode == MIDI_USB_ONLY) {
+        if (presetSyncMode[currentPreset] != SYNC_NONE) {
+          deferredStateRequest = true;
         }
       }
     }
-    // 2. Incoming Control Change syncs matching toggle button state on the active preset
-    else if (cin == MIDI_CIN_CONTROL_CHANGE || status == 0xB0) {
+    // 3. Incoming Control Change syncs matching toggle button state on the active preset
+    else if (cin == 0x0B || status == 0xB0) {
       for (int b = 0; b < systemConfig.buttonCount; b++) {
         ButtonConfig &btn = buttonConfigs[currentPreset][b];
-        if (btn.ledMode != LED_TOGGLE) continue;
+        if (btn.ledMode != LED_TOGGLE)
+          continue;
         for (int m = 0; m < btn.messageCount; m++) {
           const ActionMessage &msg = btn.messages[m];
           if ((msg.action == ACTION_PRESS || msg.action == ACTION_2ND_PRESS) &&
-              msg.type == CC && msg.channel == msgCh && msg.data1 == d1) {
-            bool newState = (d2 >= 64);
-            if (ledToggleState[b] != newState) {
+              msg.type == CC && msg.channel == msgCh && msg.data1 == b2) {
+            bool newState = (b3 >= 64);
+            if (ledToggleState[b] != newState || btn.isAlternate != newState) {
               ledToggleState[b] = newState;
-              if (hasAction(btn, ACTION_2ND_PRESS)) {
-                btn.isAlternate = newState;
-              }
+              btn.isAlternate = newState;
               uiDirty = true;
             }
             break;
@@ -1221,6 +1446,7 @@ void handleUsbMidiRx() {
       }
     }
   }
+
   if (uiDirty) {
     pendingDisplayUpdate = true;
   }
@@ -1229,8 +1455,8 @@ void handleUsbMidiRx() {
 
 void handleBleConnection() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
-    return; // BLE is not initialized in USB MIDI mode
+  if (isUsbMode(systemConfig.bleMode)) {
+    return; // BLE is not initialized in USB MIDI modes
   }
 #endif
   // 1. Handle deferred advertising restart (set by onDisconnect callback)
@@ -1340,16 +1566,18 @@ void handleBleConnection() {
 
 static void notifyCallback(BLERemoteCharacteristic *pBLERemoteCharacteristic,
                            uint8_t *pData, size_t length, bool isNotify) {
-  if (length > 0 && length < 256) {
-    // Skip if previous notification hasn't been processed yet
-    // This prevents a rapid second packet from overwriting the first
-    if (sysexReceived) {
-      return;
-    }
-    memcpy(sysexBuffer, pData, length);
-    sysexLen = length;
-    sysexReceived = true;
+  if (pData == nullptr || length == 0) {
+    return;
   }
+  size_t copyLen = (length < 256) ? length : 255;
+  uint8_t head = s_bleRxHead;
+  uint8_t nextHead = (head + 1) & (BLE_RX_RING_SLOTS - 1);
+  if (nextHead == s_bleRxTail) {
+    return; // Ring buffer full (8 packets deep)
+  }
+  memcpy(s_bleRxRing[head], pData, copyLen);
+  s_bleRxLen[head] = (uint16_t)copyLen;
+  s_bleRxHead = nextHead;
 }
 
 // ============================================
@@ -1357,8 +1585,8 @@ static void notifyCallback(BLERemoteCharacteristic *pBLERemoteCharacteristic,
 // ============================================
 
 void requestPresetState() {
-  if (!clientConnected || !pRemoteCharacteristic) {
-    Serial.println("Cannot request state - not connected");
+  if (!isMidiClientConnected()) {
+    Serial.println("Cannot request state - MIDI device not connected");
     return;
   }
 
@@ -1374,20 +1602,19 @@ void requestPresetState() {
   SyncMode syncMode = presetSyncMode[currentPreset];
 
   if (syncMode == SYNC_GP5) {
-    // GP-5 sync - use GP5 protocol
+    // GP-5 sync - use GP5 protocol (works over both BLE and USB Host)
     gp5_request_current_preset();
     Serial.println("→ GP5: Requested preset state");
   } else if (syncMode == SYNC_SPM) {
-    // SPM sync - use SPM SysEx
-    uint8_t requestState[] = {
-        0x80, 0x80,                               // BLE MIDI timestamp header
+    // SPM sync - send raw 14-byte preset dump request via sendSysex()
+    // (sendSysex automatically frames for USB-MIDI 1.0 or BLE-MIDI)
+    static const uint8_t requestStateSysex[] = {
         0xF0,                                     // SysEx start
         0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, // Header
         0x02, 0x01, 0x02, 0x04, 0x01,             // Request preset dump command
         0xF7                                      // SysEx end
     };
-    pRemoteCharacteristic->writeValue(requestState, sizeof(requestState),
-                                      false);
+    sendSysex(requestStateSysex, sizeof(requestStateSysex));
     Serial.println("→ SPM: Requested preset state");
   }
 }
@@ -1437,9 +1664,10 @@ void applySpmStateToButtons() {
     }
   }
 
-  // Update LEDs to reflect new state
+  // Update LEDs and TFT Studio HUD pills to reflect synced SPM state
   extern void updateLeds(); // From UI_Display.cpp
   updateLeds();
+  pendingDisplayUpdate = true;
 }
 
 // Apply GP5 effect states to button LED states
@@ -1520,9 +1748,10 @@ void applyGp5StateToButtons() {
     }
   }
 
-  // Update LEDs to reflect new state
+  // Update LEDs and TFT Studio HUD pills to reflect synced GP5 state
   extern void updateLeds(); // From UI_Display.cpp
   updateLeds();
+  pendingDisplayUpdate = true;
 
   Serial.println("GP5 Sync: State applied successfully");
 }
@@ -1571,9 +1800,10 @@ void applyGp5PresetToButtons(uint8_t gp5ActivePreset) {
     }
   }
 
-  // Update LEDs
+  // Update LEDs and TFT Studio HUD pills
   extern void updateLeds();
   updateLeds();
+  pendingDisplayUpdate = true;
 
   Serial.println("GP5 Preset Sync: Complete");
 }
@@ -1703,8 +1933,14 @@ void processBleConfigCommand(const String &cmd) {
       sendBleSingleResponse("ERROR:Upload not started");
       return;
     }
-    // Extract chunk data after the colon
+    // Extract chunk data after the colon (cap at 24KB for heap safety)
     String chunkData = cmd.substring(17); // Skip "SET_CONFIG_CHUNK:"
+    if (bleConfigUploadBuffer.length() + chunkData.length() > 24576) {
+      bleConfigUploadActive = false;
+      bleConfigUploadBuffer = "";
+      sendBleSingleResponse("ERROR:Config too large");
+      return;
+    }
     bleConfigUploadBuffer += chunkData;
     bleConfigChunkCount++;
     sendBleSingleResponse("CHUNK_OK:" + String(bleConfigChunkCount));
@@ -1734,6 +1970,7 @@ void processBleConfigCommand(const String &cmd) {
     int preset = cmd.substring(11).toInt();
     if (preset >= 0 && preset < CHOCO_MAX_PRESETS) {
       currentPreset = preset;
+      syncPresetToggleStates();
       usbMidiLedUpdatePending = true;
       displayOLED();
       updateLeds();

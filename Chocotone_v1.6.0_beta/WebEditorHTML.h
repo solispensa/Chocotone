@@ -1,3 +1,6 @@
+// NOTE: Legacy embedded editor header (retained for archival reference only; not included by v1.6 firmware).
+// Firmware v1.5+ serves MINIMAL_PAGE in WebInterface.cpp over WiFi AP to preserve RAM,
+// while full visual configuration is provided by the canonical chocotone_midi_editor.html (USB Serial / BLE).
 const char EDITOR_HTML[] PROGMEM = R"raw(<!DOCTYPE html>
 <html>
 
@@ -1485,10 +1488,12 @@ if (typeof window !== 'undefined') {
             html += '<div class="msg-box"><div class="msg-title">Bluetooth / WiFi</div>';
             html += '<div class="row">';
             html += '<div class="field"><label>BLE Name</label><input type="text" value="' + sys.bleDeviceName + '" maxlength="20" onchange="updSys(\'bleDeviceName\',this.value)"></div>';
-            html += '<div class="field"><label>BLE Mode</label><select onchange="updSys(\'bleMode\',this.value)">';
-            html += '<option value="CLIENT"' + (sys.bleMode === 'CLIENT' ? ' selected' : '') + '>Client</option>';
-            html += '<option value="SERVER"' + (sys.bleMode === 'SERVER' ? ' selected' : '') + '>Server</option>';
-            html += '<option value="DUAL"' + (sys.bleMode === 'DUAL' ? ' selected' : '') + '>Dual</option>';
+            html += '<div class="field"><label>MIDI Mode</label><select onchange="updSys(\'bleMode\',this.value)">';
+            html += '<option value="CLIENT"' + (sys.bleMode === 'CLIENT' ? ' selected' : '') + '>BLE Client (Pedal)</option>';
+            html += '<option value="SERVER"' + (sys.bleMode === 'SERVER' ? ' selected' : '') + '>BLE Server (DAW)</option>';
+            html += '<option value="DUAL"' + (sys.bleMode === 'DUAL' ? ' selected' : '') + '>BLE Dual</option>';
+            html += '<option value="USB"' + (sys.bleMode === 'USB' ? ' selected' : '') + '>USB Host (Pedal / SPM)</option>';
+            html += '<option value="USB_DAW"' + (sys.bleMode === 'USB_DAW' ? ' selected' : '') + '>USB Device (PC / DAW)</option>';
             html += '</select></div>';
             html += '</div>';
             html += '<div class="row">';

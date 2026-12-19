@@ -14,11 +14,11 @@
 | **Framework** | Arduino |
 | **Board Core** | Arduino ESP32 Core **v3.1.2** by Espressif |
 | **C++ Standard** | C++17 |
-| **Flash Size** | 4 MB (default partition) |
-| **Binary Size** | ~2.0 MB (`v1.4` / `v1.6.0-beta`), ~2.1 MB (`v1.5-beta`) |
+| **Flash Size & Partition** | 4 MB+ with **`Huge APP (3MB No OTA/1MB SPIFFS)`** |
+| **Binary Size** | ~2.14 MB (Classic ESP32), ~2.01 MB (ESP32-S3) |
 
 > [!TIP]
-> **Recommended Source & Editor:** For new builds (especially with 128×128 / 128×160 SPI TFT displays or ESP32-S3 boards), compile **`Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino`** and pair it with **[`chocotone_midi_editor_v1.6_beta.html`](../chocotone_midi_editor_v1.6_beta.html)**.
+> **Recommended Source & Editor:** Compile **`Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino`** and pair it with the canonical **[`chocotone_midi_editor.html`](../chocotone_midi_editor.html)**.
 
 > [!WARNING]
 > The ESP32 Arduino Core must be pinned to **v3.1.2**. Newer versions may break BLE MIDI and NeoPixel (RMT) compatibility.
@@ -38,7 +38,7 @@ Install these via the **Arduino Library Manager** (`Sketch > Include Library > M
 | **Adafruit ST7735 and ST7789** | 1.10.0 | TFT color display driver (v1.5 / ESP32-S3) | `UI_Display.cpp` (v1.5) |
 | **Adafruit NeoPixel** | 1.12.0 | WS2812B RGB LED strip control | `Globals.h` |
 | **ESP32Encoder** | 0.10.0 | Rotary encoder input (half-quadrature mode) | `Globals.h` |
-| **ArduinoJson** | 6.21.0 | JSON serialization for web API & config import/export | `WebInterface.cpp` |
+| **ArduinoJson** | 6.21.0 (or 7.x) | JSON serialization for web API & config import/export | `WebInterface.cpp` |
 
 ### ESP32 Core Libraries (Built-in — No Installation Needed)
 
@@ -48,12 +48,12 @@ These come bundled with the **ESP32 Arduino Core** and are available automatical
 |---|---|---|
 | **Arduino Core** | `<Arduino.h>` | Core Arduino API (GPIO, Serial, etc.) |
 | **Wire** | `<Wire.h>` | I2C communication for OLED display |
-| **Preferences** | `<Preferences.h>` | NVS (Non-Volatile Storage) for persistent settings |
-| **WebServer** | `<WebServer.h>` | HTTP server for the on-device configuration UI |
-| **WiFi** | `<WiFi.h>` | WiFi Access Point mode for web editor |
-| **BLEDevice** | `<BLEDevice.h>` | BLE MIDI client & server stack |
-| **BluetoothSerial** | `<BluetoothSerial.h>` | Classic Bluetooth SPP for wireless editor (v1.5) |
-| **USB** | `<USB.h>` | Native USB MIDI on ESP32-S3 (v1.5) |
+| **Preferences & SPIFFS** | `<Preferences.h>`, `<SPIFFS.h>` | NVS system settings + SPIFFS binary storage (`/presets.bin`, `/analog_inputs.bin`) |
+| **WebServer** | `<WebServer.h>` | HTTP server for WiFi JSON import/export & API |
+| **WiFi** | `<WiFi.h>` | WiFi Access Point mode |
+| **BLEDevice** | `<BLEDevice.h>` | BLE MIDI Client, Server & BLE Config GATT service |
+| **BluetoothSerial** | `<BluetoothSerial.h>` | Classic Bluetooth SPP for wireless editor (Classic ESP32 only) |
+| **USB / TinyUSB & ESP-IDF USB Host** | `<USB.h>`, `<USBMIDI.h>`, `<usb/usb_host.h>` | Native USB MIDI Device (`USB DAW`) & Direct USB-C Host MIDI (`USB HOST`) on ESP32-S3 |
 
 ---
 
@@ -72,33 +72,28 @@ These come bundled with the **ESP32 Arduino Core** and are available automatical
 
 3. **Configure Board Settings**
 
-   | Setting | Value |
-   |---|---|
-   | Board | ESP32 Dev Module (or your specific board) |
-   | Upload Speed | 921600 (lower if upload fails) |
-   | Flash Frequency | 80 MHz |
-   | Partition Scheme | Default (or "No OTA" if space-constrained) |
-   | Port | Your ESP32's COM port |
+   | Setting | Classic ESP32 | ESP32-S3 |
+   |---|---|---|
+   | Board | `ESP32 Dev Module` | `ESP32S3 Dev Module` |
+   | Partition Scheme | **`Huge APP (3MB No OTA/1MB SPIFFS)`** | **`Huge APP (3MB No OTA/1MB SPIFFS)`** |
+   | USB Mode | N/A | `Hardware CDC and JTAG` (default) |
+   | USB CDC On Boot | N/A | **`Disabled`** *(leaves OTG PHY free for `UsbHostMidi` / `USBMIDI`)* |
+   | Upload Speed | 921600 (lower if upload fails) | 921600 |
+   | Flash Frequency | 80 MHz | 80 MHz |
 
 4. **Compile & Upload**
-   - Open `Chocotone/Chocotone.ino`
+   - Open `Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino`
    - Click Upload (→)
 
-### Option 2: PlatformIO
+### Option 2: Arduino CLI / Automated Release Script
 
-```bash
-# Clone the repository
-git clone https://github.com/solispensa/Chocotone.git
-cd Chocotone
+```powershell
+# Compile both Classic ESP32 and ESP32-S3 binaries into firmware/
+.\scripts\build-firmware.ps1
 
-# Build
-pio run
-
-# Upload
-pio run --target upload
-
-# Monitor serial output
-pio device monitor -b 115200
+# Or compile manually via arduino-cli:
+arduino-cli compile --fqbn "esp32:esp32:esp32:PartitionScheme=huge_app" Chocotone_v1.6.0_beta
+arduino-cli compile --fqbn "esp32:esp32:esp32s3:PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default" Chocotone_v1.6.0_beta
 ```
 
 ### VS Code IntelliSense
@@ -115,26 +110,27 @@ Update the `includePath` entries to match your local Arduino/ESP32 installation 
 
 ## Source Architecture
 
-### File Overview
+### File Overview (`Chocotone_v1.6.0_beta/`)
 
-The firmware source lives in the `Chocotone/` directory:
+The active firmware source lives in `Chocotone_v1.6.0_beta/` (with legacy v1.4 in `Chocotone/` and v1.5 in `Chocotone_v1.5.0_beta/`):
 
-| File | Size | Responsibility |
-|---|---|---|
-| **Chocotone.ino** | 7.6 KB | Entry point — `setup()` initialization sequence + `loop()` event dispatcher |
-| **Config.h** | 1.6 KB | GPIO pin assignments, hardware constants, default credentials |
-| **Globals.h / .cpp** | 17 KB | All enums, structs, extern declarations, object instantiation |
-| **BleMidi.h / .cpp** | 61 KB | BLE client+server setup, MIDI TX/RX, SysEx handling, auto-reconnect |
-| **Input.h / .cpp** | 38 KB | Button press/release/hold/combo/double-tap, encoder, tap tempo, menus |
-| **Storage.h / .cpp** | 11 KB | NVS read/write for presets, system settings, preset index |
-| **UI_Display.h / .cpp** | 23 KB | OLED rendering (preset view, menu, tap tempo), NeoPixel LED management |
-| **WebInterface.h / .cpp** | 121 KB | HTTP routes, JSON API, WiFi AP control, Serial/Bluetooth config transfer |
-| **WebEditorHTML.h** | 100 KB | Embedded HTML/CSS/JS for the on-device web configuration editor |
-| **DeviceProfiles.h / .cpp** | 15 KB | Multi-device abstraction (SPM, GP-5, Generic), CC mappings |
-| **GP5Protocol.h / .cpp** | 22 KB | Valeton GP-5 SysEx protocol (CRC8, nibble encoding, multi-chunk) |
-| **DefaultPresets.h** | 9.4 KB | Factory preset definitions (4 presets × up to 10 buttons) |
-| **sys_ex_data.h / .cpp** | 241 KB | Generated SysEx lookup tables for Sonicake Pocket Master |
-| **delay_time_sysex.h** | 201 KB | Generated tap tempo delay time calculation tables |
+| File | Responsibility |
+|---|---|
+| **Chocotone_v1.6.0_beta.ino** | Entry point — `setup()` hardware/USB init, S3 pin conflict resolution, `loop()` dispatcher |
+| **Config.h** | Target-aware GPIO defaults (`CONFIG_IDF_TARGET_ESP32S3` vs Classic ESP32) and system constants |
+| **Globals.h / .cpp** | All enums (`MidiMode`, `MidiCommandType`, `ActionType`), structs, and shared state |
+| **BleMidi.h / .cpp** | BLE Client/Server/Config GATT services, 8-slot lock-free BLE RX ring buffer, USB MIDI routing |
+| **UsbHostMidi.h / .cpp** | Dual-task Core-0 ESP-IDF USB Host MIDI driver (`<usb/usb_host.h>`) for direct pedal connection on ESP32-S3 |
+| **Input.h / .cpp** | Button gestures (press, 2nd press, release, hold, double-tap, combo), encoder, tap tempo, on-device command editor |
+| **Storage.h / .cpp** | NVS system settings + SPIFFS binary persistence (`/presets.bin`, `/analog_inputs.bin`) |
+| **AnalogInput.h / .cpp** | 16 analog inputs (pot, piezo, FSR, switch, multiplexer), ADC pin validation, `SYSEX_SCROLL` engine |
+| **UI_Display.h / .cpp** | 128×64/128×32 OLED & 128×128/128×160 ST7735 TFT Studio HUD, 8 `Adafruit_GFX` font styles, battery `%`, NeoPixels |
+| **WebInterface.h / .cpp** | Minimal WiFi import/export page (`MINIMAL_PAGE`), `/export` & `/import` JSON API, USB & BT Serial config transfer |
+| **GP5Protocol.h / .cpp** | Valeton GP-5 SysEx protocol (CRC8, nibble decoding, multi-chunk state sync) |
+| **DeviceProfiles.h / .cpp** | Multi-device abstraction (Sonicake Pocket Master, Valeton GP-5, Generic) |
+| **DefaultPresets.h** | Factory preset definitions (4 presets × up to 16 buttons) |
+| **SysexScrollData.h & SysexScroll*.h** | PROGMEM parameter-scrolling SysEx tables (Pitch High/Low, Drive/Amp Gain, Delay Fbk, FX1 Rate, Reverb Mix) |
+| **delay_time_sysex.h** | Tap tempo delay time SysEx lookup table |
 
 ### Include Dependency Graph
 
@@ -259,17 +255,19 @@ Use this checklist to verify you have everything needed before compiling:
 - [ ] **Adafruit NeoPixel** ≥ 1.12.0
 - [ ] **ESP32Encoder** ≥ 0.10.0
 - [ ] **ArduinoJson** ≥ 6.21.0
-- [ ] *(v1.5 only)* **Adafruit ST7735/ST7789** ≥ 1.10.0 — for TFT display on ESP32-S3
-- [ ] Board set to **ESP32 Dev Module** (or your specific board)
+- [ ] **Adafruit ST7735 and ST7789 Library** ≥ 1.10.0 — required for TFT displays (`128x128` / `128x160`)
+- [ ] Board set to **ESP32 Dev Module** or **ESP32S3 Dev Module**
+- [ ] Partition Scheme set to **`Huge APP (3MB No OTA/1MB SPIFFS)`** (and `USB CDC On Boot: Disabled` on ESP32-S3)
 - [ ] Correct **COM port** selected
-- [ ] Open `Chocotone/Chocotone.ino` → Compile & Upload
+- [ ] Open `Chocotone_v1.6.0_beta/Chocotone_v1.6.0_beta.ino` → Compile & Upload
 
 ---
 
 ## See Also
 
 - [Main README](../README.md) — Project overview and features
+- [Canonical Web Editor](../chocotone_midi_editor.html) — Visual configuration & 1:1 display preview
 - [Hardware Guide](HARDWARE.md) — Component specifications and BOM
 - [Wiring Guide](WIRING.md) — Connection diagrams
 - [Beginner's Guide](BEGINNER_GUIDE.md) — Step-by-step first-time setup
-- [Chocotone Source README](../Chocotone/README.md) — Module-level developer reference
+- [Chocotone v1.6 Source README](../Chocotone_v1.6.0_beta/README.md) — Module-level developer reference

@@ -5,6 +5,7 @@
 #include "Input.h"
 #include "Storage.h"
 #include "UI_Display.h"
+#include "UsbHostMidi.h"
 #include "WebInterface.h"
 #include <Arduino.h>
 #include <SPI.h> // For TFT displays
@@ -33,13 +34,15 @@ bool isPinInArray(uint8_t pin, uint8_t *arr, int len) {
 uint8_t findAvailablePin(uint8_t *avoid, int avoidLen) {
   // Safe GPIO pins for reassignment (excluding input-only for outputs)
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  // S3 Safe Pins (Avoids 0, 45, 46 strapping & 26-32 Flash/PSRAM)
-  uint8_t safePins[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
-  int safeCount = 14;
+  // S3 Safe Pins (Avoids 0, 45, 46 strapping, 19-20 Native USB D-/D+, & 26-37 Flash/PSRAM)
+  uint8_t safePins[] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12,
+                        13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42,
+                        47, 48};
+  int safeCount = sizeof(safePins) / sizeof(safePins[0]);
 #else
   // Original ESP32 Safe Pins
-  uint8_t safePins[] = {12, 13, 14, 25, 26, 27, 33};
-  int safeCount = 7;
+  uint8_t safePins[] = {12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
+  int safeCount = sizeof(safePins) / sizeof(safePins[0]);
 #endif
 
   for (int i = 0; i < safeCount; i++) {
@@ -65,63 +68,106 @@ uint8_t findAvailablePin(uint8_t *avoid, int avoidLen) {
 
 // Find multiple available pins
 void findAvailablePins(uint8_t *out, int count, uint8_t *avoid, int avoidLen) {
-  uint8_t tempAvoid[30];
-  memcpy(tempAvoid, avoid, avoidLen * sizeof(uint8_t));
-  int tempLen = avoidLen;
+  uint8_t tempAvoid[64];
+  int clampedLen = min(avoidLen, (int)(sizeof(tempAvoid) - count));
+  if (clampedLen < 0)
+    clampedLen = 0;
+  memcpy(tempAvoid, avoid, clampedLen * sizeof(uint8_t));
+  int tempLen = clampedLen;
 
   for (int i = 0; i < count; i++) {
     out[i] = findAvailablePin(tempAvoid, tempLen);
-    tempAvoid[tempLen++] = out[i]; // Add to avoid list for next search
+    if (tempLen < (int)sizeof(tempAvoid)) {
+      tempAvoid[tempLen++] = out[i]; // Add to avoid list for next search
+    }
   }
 }
 
-// Resolve pin conflicts when TFT display is enabled (and sanitize ESP32-S3 Flash/PSRAM pins)
+// Resolve pin conflicts when TFT display is enabled (and sanitize ESP32-S3 Flash/PSRAM/USB pins)
 void resolveDisplayPinConflicts() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   // Always sanitize ESP32-S3 reserved SPI Flash / Octal PSRAM pins (GPIO 26..37)
-  // before any pinMode() or peripheral init runs!
-  auto isReservedS3 = [](uint8_t p) -> bool {
-    return (p >= 26 && p <= 37) || (p > MAX_GPIO_PIN);
+  // and protect Native USB D-/D+ (GPIO 19, 20) when a USB MIDI mode is active!
+  const bool usbActive = isUsbMode(systemConfig.bleMode);
+  auto isForbiddenS3 = [usbActive](uint8_t p) -> bool {
+    if ((p >= 26 && p <= 37) || (p > MAX_GPIO_PIN))
+      return true;
+    if (usbActive && (p == 19 || p == 20))
+      return true;
+    return false;
   };
   bool s3Sanitized = false;
+  bool s3AnalogSanitized = false;
 
-  // Check if button pins look like classic ESP32 defaults (14,27,26,25,33,32...)
+  // Check if button pins use reserved Flash/PSRAM (26-37) or active USB D-/D+ (19, 20)
   bool hasForbiddenBtn = false;
   for (int i = 0; i < systemConfig.buttonCount; i++) {
-    if (isReservedS3(systemConfig.buttonPins[i])) {
+    if (isForbiddenS3(systemConfig.buttonPins[i])) {
       hasForbiddenBtn = true;
       break;
     }
   }
   if (hasForbiddenBtn) {
-    Serial.println("⚠️ S3 Guard: Button pins use reserved Flash/PSRAM GPIOs (26-37)! Resetting to S3 default button pins...");
+    Serial.println("⚠️ S3 Guard: Button pins use reserved Flash/PSRAM/USB GPIOs! Resetting to S3 default button pins...");
     uint8_t s3DefaultBtns[MAX_BUTTONS] = {38, 39, 40, 41, 42, 21, 8, 9, 1, 2, 3, 4, 5, 6, 7, 14};
     memcpy(systemConfig.buttonPins, s3DefaultBtns, sizeof(s3DefaultBtns));
     s3Sanitized = true;
   }
-  if (isReservedS3(systemConfig.ledPin)) {
+  if (isForbiddenS3(systemConfig.ledPin)) {
     Serial.printf("⚠️ S3 Guard: LED Pin GPIO %d is reserved! Resetting to %d\n", systemConfig.ledPin, NEOPIXEL_PIN);
     systemConfig.ledPin = NEOPIXEL_PIN;
     s3Sanitized = true;
   }
-  if (isReservedS3(systemConfig.encoderA) || isReservedS3(systemConfig.encoderB) || isReservedS3(systemConfig.encoderBtn)) {
+  if (isForbiddenS3(systemConfig.encoderA) || isForbiddenS3(systemConfig.encoderB) || isForbiddenS3(systemConfig.encoderBtn)) {
+    Serial.println("⚠️ S3 Guard: Encoder pins conflict with S3 Flash/PSRAM or Native USB (19/20)! Resetting to 16,17,18...");
     systemConfig.encoderA = ENCODER_A_PIN;
     systemConfig.encoderB = ENCODER_B_PIN;
     systemConfig.encoderBtn = ENCODER_BUTTON_PIN;
     s3Sanitized = true;
   }
-  if (systemConfig.batteryAdcPin >= 26 && systemConfig.batteryAdcPin <= 37) {
-    Serial.printf("⚠️ S3 Guard: Battery ADC Pin GPIO %d is reserved on S3! Disabling (0)\n", systemConfig.batteryAdcPin);
+  if (systemConfig.batteryAdcPin != 0 && !isValidAdcPin(systemConfig.batteryAdcPin)) {
+    Serial.printf("⚠️ S3 Guard: Battery ADC Pin GPIO %d is not a valid S3 ADC pin! Disabling (0)\n", systemConfig.batteryAdcPin);
     systemConfig.batteryAdcPin = 0;
     s3Sanitized = true;
+  }
+  if (systemConfig.multiplexer.enabled) {
+    if (isForbiddenS3(systemConfig.multiplexer.signalPin)) {
+      systemConfig.multiplexer.signalPin = 4;
+      s3Sanitized = true;
+    }
+    const uint8_t s3MuxSel[4] = {5, 6, 7, 15};
+    for (int i = 0; i < 4; i++) {
+      if (isForbiddenS3(systemConfig.multiplexer.selectPins[i])) {
+        systemConfig.multiplexer.selectPins[i] = s3MuxSel[i];
+        s3Sanitized = true;
+      }
+    }
+  }
+  // Sanitize GPIO analog inputs even when display is OLED or NONE
+  const uint8_t s3SafeAdcPins[] = {4, 5, 6, 7, 1, 2, 3, 8, 9, 10};
+  const int s3SafeAdcCount = sizeof(s3SafeAdcPins) / sizeof(s3SafeAdcPins[0]);
+  for (int i = 0; i < MAX_ANALOG_INPUTS; i++) {
+    AnalogInputConfig &acfg = analogInputs[i];
+    if (acfg.source == AIN_SOURCE_GPIO && !isValidAdcPin(acfg.pin)) {
+      uint8_t replacement = s3SafeAdcPins[i % s3SafeAdcCount];
+      if (acfg.enabled) {
+        Serial.printf("⚠️ S3 Guard: Analog A%d GPIO %d invalid on S3 -> GPIO %d\n",
+                      i + 1, acfg.pin, replacement);
+      }
+      acfg.pin = replacement;
+      s3AnalogSanitized = true;
+    }
   }
   if (s3Sanitized) {
     saveSystemSettings();
   }
+  if (s3AnalogSanitized) {
+    saveAnalogInputs();
+  }
 #endif
 
   if (oledConfig.type != TFT_128X128 && oledConfig.type != TFT_128X160) {
-    return; // No conflicts with I2C OLED
+    return; // No SPI pin conflicts with I2C OLED or NONE
   }
 
   Serial.println("=== TFT Display Mode - Checking Pin Conflicts ===");
@@ -134,15 +180,20 @@ void resolveDisplayPinConflicts() {
 
   bool conflictsFound = false;
 
-  // Initialize avoid list with TFT pins
-  // Max size: 6 (TFT) + 3 (Enc) + 10 (Btns) + 1 (LED) = 20 is tight, let's use
-  // 32 safe buffer
-  uint8_t avoid[32];
+  // Initialize avoid list with TFT pins (64 slots holds TFT + Enc + 16 Btns + LED + 16 Analog + USB)
+  uint8_t avoid[64];
   int avoidLen = 0;
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (isUsbMode(systemConfig.bleMode)) {
+    avoid[avoidLen++] = 19; // Native USB D-
+    avoid[avoidLen++] = 20; // Native USB D+
+  }
+#endif
 
   // Add TFT pins to avoid list (ignoring 255/unused)
   for (int i = 0; i < tftPinCount; i++) {
-    if (tftPins[i] != 255) {
+    if (tftPins[i] != 255 && avoidLen < (int)sizeof(avoid)) {
       avoid[avoidLen++] = tftPins[i];
     }
   }
@@ -163,7 +214,7 @@ void resolveDisplayPinConflicts() {
     }
     // Add valid pin (whether old or newly assigned) to avoid list for
     // subsequent checks
-    if (avoidLen < 32) {
+    if (avoidLen < (int)sizeof(avoid)) {
       avoid[avoidLen++] = pin;
     }
   };
@@ -184,16 +235,32 @@ void resolveDisplayPinConflicts() {
   // Resolve LED Pin
   resolvePin(systemConfig.ledPin, "LED Pin");
 
-  // Resolve Analog Inputs (GPIO only)
+  // Resolve Analog Inputs (GPIO only - pick valid ADC-capable pins)
   bool analogConflicts = false;
   for (int i = 0; i < MAX_ANALOG_INPUTS; i++) {
     AnalogInputConfig &cfg = analogInputs[i];
     if (cfg.enabled && cfg.source == AIN_SOURCE_GPIO) {
-      char name[20];
-      snprintf(name, sizeof(name), "Analog %d", i + 1);
-      // Backup pin to check for change
       uint8_t oldPin = cfg.pin;
-      resolvePin(cfg.pin, name);
+      if (isPinInArray(cfg.pin, avoid, avoidLen) || !isValidAdcPin(cfg.pin)) {
+        // Find an unused ADC-capable pin
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+        const uint8_t adcCandidates[] = {4, 5, 6, 7, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
+#else
+        const uint8_t adcCandidates[] = {34, 35, 36, 39, 32, 33, 25, 26, 27, 14, 12, 13, 15, 4, 2};
+#endif
+        for (size_t c = 0; c < sizeof(adcCandidates); c++) {
+          uint8_t cand = adcCandidates[c];
+          if (isValidAdcPin(cand) && !isPinInArray(cand, avoid, avoidLen)) {
+            cfg.pin = cand;
+            break;
+          }
+        }
+        Serial.printf("⚠️  Analog %d conflict/invalid: GPIO %d → %d\n",
+                      i + 1, oldPin, cfg.pin);
+      }
+      if (avoidLen < (int)sizeof(avoid)) {
+        avoid[avoidLen++] = cfg.pin;
+      }
       if (cfg.pin != oldPin) {
         analogConflicts = true;
         conflictsFound = true;
@@ -223,8 +290,14 @@ void setup() {
   yield(); // Feed watchdog after NVS operations
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  // Only enable Native USB TinyUSB stack when in USB MIDI mode (or if Serial is USB CDC)
+  // Configure ESP32-S3 Native USB OTG port (GPIO 19 D-, GPIO 20 D+):
+  // - MIDI_USB_ONLY   ("USB"):     USB Host Mode -> Direct USB-C cable to Pocket Master / GP-5 / USB MIDI pedals
+  // - MIDI_USB_DEVICE ("USB_DAW"): USB Device Mode -> Plug into PC/Mac/iPad DAW as class-compliant MIDI controller
   if (systemConfig.bleMode == MIDI_USB_ONLY) {
+    Serial.println("Initializing ESP32-S3 USB Host MIDI (Direct Pedal / Pocket Master mode)...");
+    initUsbHostMidi();
+  } else if (systemConfig.bleMode == MIDI_USB_DEVICE) {
+    Serial.println("Initializing ESP32-S3 USB Device MIDI (PC / DAW mode)...");
     USB.productName(strlen(systemConfig.bleDeviceName) > 0
                         ? systemConfig.bleDeviceName
                         : "Chocotone MIDI");
@@ -380,9 +453,14 @@ void setup() {
   fillLoadingDot(2); // Dot 2: Presets loaded
 
   loadCurrentPresetIndex(); // Restore last used preset
+  if (currentPreset >= presetCount) {
+    currentPreset = 0;
+  }
+  syncPresetToggleStates();
 
-  // Load Analog Inputs (formerly Expression Pedals)
+  // Load Analog Inputs (formerly Expression Pedals), re-verify pins, then setup ADC
   loadAnalogInputs();
+  resolveDisplayPinConflicts();
   setupAnalogInputs();
 
   // Initialize Encoder with resolved pins (may differ from ENCODER_*_PIN
@@ -428,9 +506,9 @@ void setup() {
 
   // Initialize LEDs with resolved pin (may differ from compile-time
   // NEOPIXEL_PIN)
-  // USB MIDI MODE: Skip LED init entirely - RMT peripheral conflicts with USB
+  // USB MIDI MODES: Skip LED init - RMT peripheral conflicts with USB OTG ISR
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+  if (isUsbMode(systemConfig.bleMode)) {
     Serial.println("USB MIDI Mode: LEDs DISABLED (RMT/USB hardware conflict)");
   } else {
 #endif
@@ -452,10 +530,11 @@ void setup() {
   fillLoadingDot(5); // Dot 5: LEDs initialized (or skipped)
 
   // Initialize BLE (Client and/or Server based on bleMode)
-  // USB MIDI MODE: Skip BLE entirely - we only need USB MIDI
+  // USB MIDI MODES: Skip BLE entirely - we only need USB MIDI
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (systemConfig.bleMode == MIDI_USB_ONLY) {
+  if (isUsbMode(systemConfig.bleMode)) {
     Serial.println("USB MIDI Mode: BLE DISABLED");
+    fillLoadingDot(6);
   } else {
 #endif
     Serial.println("Initializing BLE...");
@@ -495,13 +574,15 @@ void setup() {
 
   Serial.println("=== Setup Complete ===");
   Serial.printf("BLE Name: %s\n", systemConfig.bleDeviceName);
-  Serial.printf("BLE Mode: %s\n", systemConfig.bleMode == BLE_CLIENT_ONLY
-                                      ? "CLIENT_ONLY (->SPM)"
-                                  : systemConfig.bleMode == BLE_SERVER_ONLY
-                                      ? "SERVER_ONLY (DAW->)"
-                                  : systemConfig.bleMode == MIDI_USB_ONLY
-                                      ? "USB_MIDI_ONLY"
-                                      : "DUAL_MODE (DAW->ESP->SPM)");
+  Serial.printf("MIDI Mode: %s\n", systemConfig.bleMode == BLE_CLIENT_ONLY
+                                       ? "BLE_CLIENT (->SPM/GP5)"
+                                   : systemConfig.bleMode == BLE_SERVER_ONLY
+                                       ? "BLE_SERVER (->DAW)"
+                                   : systemConfig.bleMode == MIDI_USB_ONLY
+                                       ? "USB_HOST (->SPM/GP5 Direct)"
+                                   : systemConfig.bleMode == MIDI_USB_DEVICE
+                                       ? "USB_DEVICE (->DAW)"
+                                       : "BLE_DUAL (DAW->ESP->SPM)");
   Serial.printf("WiFi: %s\n", isWifiOn ? "ON" : "OFF");
   Serial.printf("WiFi On at Boot: %s\n",
                 systemConfig.wifiOnAtBoot ? "ENABLED" : "DISABLED");
@@ -572,7 +653,7 @@ void loop() {
 
     // Retry deferred state requests (from debounce in requestPresetState)
     extern volatile bool deferredStateRequest;
-    if (deferredStateRequest && clientConnected) {
+    if (deferredStateRequest && isMidiClientConnected()) {
       deferredStateRequest = false;
       requestPresetState();
     }
@@ -613,7 +694,7 @@ void loop() {
     if (systemConfig.batteryAdcPin > 0 ||
         systemConfig.bleMode == BLE_CLIENT_ONLY ||
         systemConfig.bleMode == BLE_DUAL_MODE ||
-        systemConfig.bleMode == MIDI_USB_ONLY) {
+        isUsbMode(systemConfig.bleMode)) {
       unsigned long now = millis();
       if (now - lastPeriodicDisplayUpdate >= 5000) {
         lastPeriodicDisplayUpdate = now;

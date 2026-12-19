@@ -178,12 +178,7 @@ bool gp5_parse_sysex(const uint8_t *input, size_t inputLen, uint8_t *payload,
     return false;
   }
 
-  // Verify start marker
-  if (input[0] != 0xF0) {
-    return false;
-  }
-
-  // Skip BLE MIDI header if present (80 80)
+  // Skip BLE MIDI header if present (80 80) before verifying SysEx start marker
   size_t offset = 0;
   if (input[0] == 0x80 && input[1] == 0x80) {
     offset = 2;
@@ -236,21 +231,20 @@ bool gp5_parse_sysex(const uint8_t *input, size_t inputLen, uint8_t *payload,
  * Raw command from GP5EditorBT.html: 8080F0 000900010000000201020401 F7
  */
 void gp5_request_current_preset() {
-  if (!clientConnected || !pRemoteCharacteristic) {
+  if (!isMidiClientConnected()) {
     return;
   }
 
   // Exact command from GP5EditorBT.html to request preset parameters
-  // sendSysex("8080f0000900010000000201020401f7")
+  // Raw SysEx (without BLE 80 80 header; sendSysex handles BLE vs USB framing)
   static const uint8_t cmd[] = {
-      0x80, 0x80,                         // BLE MIDI header
       0xF0,                               // SysEx start
       0x00, 0x09, 0x00, 0x01, 0x00, 0x00, // Chunk info
       0x00, 0x02, 0x01, 0x02, 0x04, 0x01, // Request preset params command
       0xF7                                // SysEx end
   };
 
-  pRemoteCharacteristic->writeValue((uint8_t *)cmd, sizeof(cmd), false);
+  sendSysex(cmd, sizeof(cmd));
 }
 
 /**
@@ -259,21 +253,18 @@ void gp5_request_current_preset() {
  * Raw command from GP5EditorBT.html: 8080F0 000E00010000000201020400 F7
  */
 void gp5_request_preset_list() {
-  if (!clientConnected || !pRemoteCharacteristic) {
+  if (!isMidiClientConnected()) {
     return;
   }
 
-  // Exact command from GP5EditorBT.html to request patch names
-  // sendSysex("8080F0000E00010000000201020400F7")
   static const uint8_t cmd[] = {
-      0x80, 0x80,                         // BLE MIDI header
       0xF0,                               // SysEx start
       0x00, 0x0E, 0x00, 0x01, 0x00, 0x00, // Chunk info
       0x00, 0x02, 0x01, 0x02, 0x04, 0x00, // Request preset list command
       0xF7                                // SysEx end
   };
 
-  pRemoteCharacteristic->writeValue((uint8_t *)cmd, sizeof(cmd), false);
+  sendSysex(cmd, sizeof(cmd));
 }
 
 /**
@@ -282,21 +273,18 @@ void gp5_request_preset_list() {
  * Raw command from GP5EditorBT.html: 8080F0 0B0900010000000201020100 F7
  */
 void gp5_request_globals() {
-  if (!clientConnected || !pRemoteCharacteristic) {
+  if (!isMidiClientConnected()) {
     return;
   }
 
-  // Exact command from GP5EditorBT.html to request global parameters
-  // sendSysex("8080f00b0900010000000201020100f7")
   static const uint8_t cmd[] = {
-      0x80, 0x80,                         // BLE MIDI header
       0xF0,                               // SysEx start
       0x0B, 0x09, 0x00, 0x01, 0x00, 0x00, // Chunk info
       0x00, 0x02, 0x01, 0x02, 0x01, 0x00, // Request globals command
       0xF7                                // SysEx end
   };
 
-  pRemoteCharacteristic->writeValue((uint8_t *)cmd, sizeof(cmd), false);
+  sendSysex(cmd, sizeof(cmd));
 }
 
 /**
@@ -337,21 +325,18 @@ void gp5_select_preset(uint8_t presetNum) {
  * Raw command from GP5EditorBT.html: 8080F0 000700010000000201020403 F7
  */
 void gp5_request_current_preset_number() {
-  if (!clientConnected || !pRemoteCharacteristic) {
+  if (!isMidiClientConnected()) {
     return;
   }
 
-  // Exact command from GP5EditorBT.html to request current preset number
-  // sendSysex("8080f0000700010000000201020403f7")
   static const uint8_t cmd[] = {
-      0x80, 0x80,                         // BLE MIDI header
       0xF0,                               // SysEx start
       0x00, 0x07, 0x00, 0x01, 0x00, 0x00, // Chunk info
       0x00, 0x02, 0x01, 0x02, 0x04, 0x03, // Request current preset number
       0xF7                                // SysEx end
   };
 
-  pRemoteCharacteristic->writeValue((uint8_t *)cmd, sizeof(cmd), false);
+  sendSysex(cmd, sizeof(cmd));
 }
 
 /**

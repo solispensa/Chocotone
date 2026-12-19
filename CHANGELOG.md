@@ -19,25 +19,32 @@ All notable changes to the Chocotone MIDI Controller project will be documented 
   - `6: Sci-Fi Vector` (`Org_01`)
   - `7: Micro Pixel` (`TomThumb` / `Picopixel`)
   - Supported across the **Main Screen**, **Tap Tempo Screen** (with hero BPM scaling up to size 5), and **Button Name Overlay** (with rounded purple Studio HUD modal card).
-- **1:1 Pixel-Exact `Adafruit_GFX` Display Preview in Editor (`chocotone_midi_editor_v1.6_beta.html`)**:
+- **1:1 Pixel-Exact `Adafruit_GFX` Display Preview in Canonical Web Editor (`chocotone_midi_editor.html`)**:
   - Extracted the actual C++ bitmap and glyph tables for all 19 `Adafruit_GFX` fonts + full ASCII `glcdfont.c` directly into the Web Editor and implemented the exact `Adafruit_GFX::getTextBounds()` and `drawChar()` bit-unpacking engine on the HTML5 canvas.
   - Every character, pill height, banner box, and alignment offset in the Web Editor matches the real TFT/OLED screen pixel-for-pixel.
 - **Battery Percentage (`%`) Option**:
   - New `%` checkbox on the **🔋 Battery** card in the Web Editor (`showBatteryPercent`, stored in bit `0x10` of `batteryScale` for 100% NVS struct compatibility).
   - Displays live battery percentage right beside the battery icon on both TFT and OLED displays, plus automatic status pill compaction (`BLE:CLI Sync` / `BLE:CLI Scan`) when the status badge and battery icon share the same row.
-- **Redesigned Studio Web Editor (`chocotone_midi_editor_v1.6_beta.html`)**:
-  - Dense two-column studio layout with **Whole-Preset Copy & Paste** (`Copy Preset` / `Paste Preset`), inline `Btn Sz` slider, and unified USB/BLE connection toolbar.
+- **Promoted Studio Web Editor to Canonical `chocotone_midi_editor.html`**:
+  - Dense two-column studio layout with **Whole-Preset Copy & Paste** (`Copy Preset` / `Paste Preset`), inline `Btn Sz` slider, 1-click **Classic ESP32 / ESP32-S3 Safe Pins** hardware helpers, `Out Min%` / `Out Max%` controls for `SYSEX_SCROLL`, and unified USB/BLE connection toolbar.
+  - Archived legacy v1.4 editor to `archive/chocotone_midi_editor_v1.4.html` and added an automatic redirect from `chocotone_midi_editor_v1.6_beta.html` so existing bookmarks continue working seamlessly on GitHub Pages.
 - **ESP32-S3 Hardware Pin Protection & NVS Migration**:
   - Automatic runtime guard in `Storage.cpp`, `Chocotone_v1.6.0_beta.ino`, and `WebInterface.cpp` that detects Classic ESP32 pins or reserved SPI Flash/Octal PSRAM GPIOs (`26..37`) in NVS or uploaded JSON configs and remaps them to safe ESP32-S3 pins so the S3 never freezes on boot or config upload.
-- **Enhanced Native USB MIDI (ESP32-S3)**:
-  - **Bi-Directional USB MIDI RX (`handleUsbMidiRx`)**: Drains incoming USB MIDI packets from the host so DAW OUT endpoints never stall, and supports remote preset switching (`PC 0..3` → Presets 1–4) plus real-time toggle button state sync from incoming DAW `CC` messages.
-  - **Custom USB Device & Manufacturer Descriptors**: Exposes the user's configured controller name (e.g. `"Chocotone"`) and manufacturer `"Chocotone"` to DAWs instead of `"ESP32S3 Dev Module"`.
-  - **USB Mount Status Feedback**: The TFT Studio HUD `USB MIDI` status pill turns emerald green when mounted to a USB host and violet when waiting for a host.
+- **Direct USB-C Host MIDI for Sonicake Pocket Master & Valeton GP-5 (`UsbHostMidi.h/.cpp`) + Dual USB Modes (ESP32-S3)**:
+  - **USB Host Mode (`MIDI_USB_ONLY` / `"USB"` / Menu `USB HOST`)**: Connects an ESP32-S3 (`USB/OTG` port, GPIO 19/20) **directly via USB-C cable** to Sonicake Pocket Master, Valeton GP-5, or any class-compliant/composite USB Audio+MIDI pedal using ESP-IDF's built-in `<usb/usb_host.h>` stack (zero external library dependency).
+  - **Full Pocket Master & GP-5 State Sync over USB Host**: Automatically requests preset state upon USB enumeration and preset changes, reassembles incoming USB-MIDI 1.0 SysEx packets (`CIN 0x04..0x07`) in a lock-free ring buffer, decodes all 9 SPM / 10 GP-5 effect blocks, and refreshes TFT Studio HUD Filled Color Pill Cards in real time (`USB:HOST Synced` in emerald green).
+  - **USB Device Mode (`MIDI_USB_DEVICE` / `"USB_DAW"` / Menu `USB DAW`)**: Preserves class-compliant USB MIDI Device mode for connecting Chocotone directly to a PC/Mac/iPad DAW with custom product/manufacturer descriptors (`"Chocotone"`) and bi-directional DAW PC/CC sync (`USB:DAW Ready`).
   - **Full Analog Action Dispatch**: Added `PC`, `NOTE_MOMENTARY`, `NOTE_OFF`, and `SYSEX` support to analog input zones in `AnalogInput.cpp`.
 - **Upgraded Web Firmware Installer (`web_tools/installer.html`)**:
-  - Automatic chip detection for both **Classic ESP32** and **ESP32-S3** with full 4-part flash manifests (`bootloader`, `partitions`, `boot_app0`, and application at `0x10000`) and direct link to the matching v1.6 Beta Web Editor.
+  - Automatic chip detection for both **Classic ESP32** and **ESP32-S3** with full 4-part flash manifests (`bootloader`, `partitions`, `boot_app0`, and application at `0x10000`) and direct link to the canonical `chocotone_midi_editor.html`.
 
 ### Fixed
+- **`SYSEX_SCROLL` Export Preservation & Full 0–100% Scaling**: Added missing `SYSEX_SCROLL` serialization in `getCommandTypeString()` (preventing `Read Device` / `/export` from resetting Whammy / SysEx Scroll mappings to `OFF`), fixed double-mapping in `AnalogInput.cpp` that previously capped scroll range at 78.7%, and deduplicated unchanged scroll step indices.
+- **Sub-Millisecond Dual-Task USB Host Driver & Safe Hot-Replug (`UsbHostMidi.cpp`)**: Split USB Host event handling into dedicated Core 0 library and client tasks, added endpoint halt/flush/clear before interface release on `DEV_GONE` or transfer timeout, and added chunked streaming for arbitrary-length SysEx messages.
+- **Lock-Free 8-Slot BLE Notification Ring Buffer (`BleMidi.cpp`, `GP5Protocol.cpp`)**: Replaced single-packet BLE notification buffer with an 8-slot SPSC queue so multi-chunk Valeton GP-5 preset dumps never drop packets during TFT/OLED redraws, and fixed `0x80 0x80` BLE header stripping order in `gp5_parse_sysex()`.
+- **USB Host vs. USB DAW Incoming Program Change Behavior**: Restricted incoming USB `PC 0..3` bank switching to `USB DAW` mode so turning the patch knob on a pedal in `USB HOST` mode re-syncs effect block states instead of hijacking Chocotone's footswitch bank.
+- **Null-Display (`OLED_NONE`) Menu Crash & WiFi Toggle Guards**: Added null/NONE display guards to `displayMenu()`, `displayEditMenu()`, and `displayAnalogDebug()`, fixed `BLEDevice::getInitialized()` and `isUsbMode()` checks in `turnWifiOn()` / `turnWifiOff()` / `clearBLEBonds()`, and fixed Studio HUD `updateAnalogColorStrips()` pill alignment and signed `batteryPercent` clamping.
+- **ESP32-S3 ADC / Native USB Pin Safety & Complete Reset Flows**: Protected Native USB `GPIO 19/20` in USB modes, validated chip-specific ADC pins before `pinMode()`/`analogRead()` (fixing `A4 = GPIO 6` in `"ESP32-S3 Default (8-btn)"`), made **Factory Reset** clear SPIFFS `/presets.bin` and `/analog_inputs.bin`, made **Exit without Saving** revert unsaved RAM edits, synchronized `ledToggleState[]` across preset changes, and fixed omitted-default resets in `applyConfigJson()` and `loadDeviceTemplate()`.
 - **USB MIDI Multi-Packet SysEx & Tap Tempo**: Replaced byte-by-byte `usbMidi.write()` (`CIN 0x0F`) with TinyUSB's spec-compliant `tud_midi_stream_write()` (`CIN 0x04/0x05/0x06/0x07` 3-byte packet framing with FIFO drain loop), and routed `sendDelayTime()` through `sendSysex()` in `MIDI_USB_ONLY` mode so Tap Tempo and SysEx Scroll work over Native USB MIDI.
 - **Complete RMT / NeoPixel Guards in USB MIDI Mode**: Added `MIDI_USB_ONLY` guards to `blinkTapButton()`, `updateIndividualLed()`, and `blinkAllLeds()`, and added a `BLEDevice::getInitialized()` guard when switching out of `USB` mode in the on-device Menu.
 - **Tap Tempo & Menu Sliders on TFT**: Removed hardcoded coordinate overwrites in `displayTapTempoMode()` and `displayMenu()` on `128x128` / `128x160` TFT displays so every slider in the Web Editor controls the physical screen 1:1.

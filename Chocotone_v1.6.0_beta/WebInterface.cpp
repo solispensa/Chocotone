@@ -38,7 +38,7 @@ input[type=file]{display:none}
 <h1>Chocotone Config</h1>
 <div class='info'>
   <b>Quick Import/Export</b><br>
-  For full editing, use <b>chocotone_midi_editor.html</b> with USB Serial connection.<br>
+  For full editing, open <a href='https://solispensa.github.io/Chocotone/chocotone_midi_editor.html' style='color:#bb86fc' target='_blank'>chocotone_midi_editor.html</a> via USB Serial or BLE.<br>
   <span style='color:#ffab40'>⚠ BLE is disabled while WiFi is active.</span>
 </div>
 <div class='btns'>
@@ -69,8 +69,8 @@ window.onload=doExport;
 void checkHeapStatus() {
   uint32_t free = ESP.getFreeHeap();
   uint32_t max_free = ESP.getMaxAllocHeap();
-  Serial.printf("[SYSTEM] Free Heap: %d bytes (Max Block: %d)\n", free,
-                max_free);
+  Serial.printf("[SYSTEM] Free Heap: %lu bytes (Max Block: %lu)\n",
+                (unsigned long)free, (unsigned long)max_free);
 
   if (free < 20000) {
     Serial.println(
@@ -86,8 +86,8 @@ void handleSysInfo() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   json += "\"chip\":\"ESP32-S3\",";
   json += "\"usb_midi\":true,";
-  json += "\"safe_pins\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,33,34,"
-          "35,36,37,38,39,40,41,42],"; // S3 Safe Pins
+  json += "\"safe_pins\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,21,38,"
+          "39,40,41,42,47,48],"; // S3 Safe Pins (excludes 26-37 Flash/PSRAM & 19-20 Native USB)
 #else
   json += "\"chip\":\"ESP32\",";
   json += "\"usb_midi\":false,";
@@ -126,6 +126,8 @@ const char *getCommandTypeName(MidiCommandType t) {
     return "PC";
   case SYSEX:
     return "SysEx";
+  case SYSEX_SCROLL:
+    return "SysEx Scroll";
   case TAP_TEMPO:
     return "Tap Tempo";
   case PRESET_UP:
@@ -162,6 +164,8 @@ const char *getCommandTypeString(MidiCommandType t) {
     return "PC";
   case SYSEX:
     return "SYSEX";
+  case SYSEX_SCROLL:
+    return "SYSEX_SCROLL";
   case TAP_TEMPO:
     return "TAP_TEMPO";
   case PRESET_UP:
@@ -497,7 +501,7 @@ void handleRoot() {
 
   // If heap is critically low (<15KB), show a simple error page
   if (freeHeap < 15000) {
-    char errorPage[256];
+    char errorPage[384];
     snprintf(errorPage, sizeof(errorPage),
              "<html><body "
              "style='background:#121212;color:#e0e0e0;text-align:center;"
@@ -896,14 +900,19 @@ void handleSaveSystem() {
     }
   }
 
-  // BLE Mode
+  // BLE / USB MIDI Mode
   if (server.hasArg("bleMode")) {
     int newMode = server.arg("bleMode").toInt();
-    if (newMode >= 0 && newMode <= 2 &&
+#if !defined(CONFIG_IDF_TARGET_ESP32S3)
+    if (newMode == MIDI_USB_ONLY || newMode == MIDI_USB_DEVICE) {
+      newMode = BLE_CLIENT_ONLY;
+    }
+#endif
+    if (newMode >= 0 && newMode <= 4 &&
         (BleMode)newMode != systemConfig.bleMode) {
       systemConfig.bleMode = (BleMode)newMode;
       changed = true;
-      Serial.printf("BLE Mode changed to: %d\n", newMode);
+      Serial.printf("MIDI Mode changed to: %d\n", newMode);
     }
   }
 
@@ -1187,51 +1196,59 @@ void turnWifiOn() {
   if (isWifiOn)
     return;
 
-  // CRITICAL: Stop BLE scan IMMEDIATELY before anything else
+  // Stop BLE scan immediately if BLE was initialized
   doScan = false;
-  BLEScan *pScan = BLEDevice::getScan();
-  if (pScan) {
-    pScan->stop();
+  const bool bleWasInit = BLEDevice::getInitialized();
+  if (bleWasInit) {
+    BLEScan *pScan = BLEDevice::getScan();
+    if (pScan) {
+      pScan->stop();
+    }
+    delay(200);
+    yield();
   }
-  delay(200);
-  yield();
 
   Serial.println("=== WiFi Startup ===");
   Serial.flush();
 
   uint32_t freeHeap = ESP.getFreeHeap();
-  Serial.printf("Free heap: %d bytes\n", freeHeap);
+  Serial.printf("Free heap: %lu bytes\n", (unsigned long)freeHeap);
   Serial.flush();
 
   // Critical: Check if we have enough memory for WiFi
   if (freeHeap < 40000) {
     Serial.println("ERROR: Insufficient memory for WiFi!");
     Serial.flush();
-    doScan = true;
+    if (bleWasInit && (systemConfig.bleMode == BLE_CLIENT_ONLY ||
+                       systemConfig.bleMode == BLE_DUAL_MODE)) {
+      doScan = true;
+    }
     return;
   }
 
-  // Disconnect client if connected
-  if (clientConnected && pClient != nullptr) {
-    pClient->disconnect();
-    clientConnected = false;
-    Serial.println("BLE Client: disconnected");
+  if (bleWasInit) {
+    // Disconnect client if connected
+    if (clientConnected && pClient != nullptr) {
+      pClient->disconnect();
+      clientConnected = false;
+      Serial.println("BLE Client: disconnected");
+      Serial.flush();
+    }
+    delay(100);
+    yield();
+
+    // Completely deinitialize BLE to release the shared 2.4GHz radio for WiFi
+    Serial.println("Deinitializing BLE (releasing radio for WiFi)...");
+    Serial.flush();
+    BLEDevice::deinit(
+        false); // false = don't release controller memory (allows clean reinit)
+    delay(500);
+    yield();
+
+    Serial.printf("Free heap after BLE deinit: %lu bytes\n",
+                  (unsigned long)ESP.getFreeHeap());
     Serial.flush();
   }
-  delay(100);
-  yield();
-
-  // CRITICAL: Completely deinitialize BLE to release the radio
-  // ESP32 BLE and WiFi share the same radio - they can't run together
-  Serial.println("Deinitializing BLE (releasing radio for WiFi)...");
-  Serial.flush();
-  BLEDevice::deinit(
-      false); // false = don't release memory (faster reinit later)
-  delay(500);
-  yield();
-
-  Serial.printf("Free heap after BLE deinit: %d bytes\n", ESP.getFreeHeap());
-  Serial.flush();
 
   // Start WiFi
   Serial.println("Setting WiFi mode to AP...");
@@ -1283,22 +1300,25 @@ void turnWifiOff() {
   yield();
 
   Serial.println("WiFi AP Stopped");
-  Serial.printf("Free heap after WiFi off: %d bytes\n", ESP.getFreeHeap());
+  Serial.printf("Free heap after WiFi off: %lu bytes\n",
+                (unsigned long)ESP.getFreeHeap());
   Serial.flush();
 
-  // Re-initialize BLE (it was completely deinitialized when WiFi started)
-  Serial.println("Reinitializing BLE...");
-  Serial.flush();
-  setup_ble_midi(); // Full BLE reinit
+  // Only re-initialize BLE when NOT running in a Native USB-only mode
+  if (!isUsbMode(systemConfig.bleMode)) {
+    Serial.println("Reinitializing BLE...");
+    Serial.flush();
+    setup_ble_midi(); // Full BLE reinit
 
-  Serial.println("BLE reinitialized successfully");
-  Serial.flush();
+    Serial.println("BLE reinitialized successfully");
+    Serial.flush();
 
-  // Resume scanning if client mode is enabled
-  if (systemConfig.bleMode == BLE_CLIENT_ONLY ||
-      systemConfig.bleMode == BLE_DUAL_MODE) {
-    doScan = true;
-    Serial.println("BLE scanning will resume");
+    // Resume scanning if client mode is enabled
+    if (systemConfig.bleMode == BLE_CLIENT_ONLY ||
+        systemConfig.bleMode == BLE_DUAL_MODE) {
+      doScan = true;
+      Serial.println("BLE scanning will resume");
+    }
   }
 
   displayOLED();
@@ -1316,11 +1336,7 @@ void handlePreset() {
     return;
   }
   currentPreset = preset;
-
-  // Reset toggle states for new preset
-  for (int i = 0; i < MAX_BUTTONS; i++) {
-    ledToggleState[i] = false;
-  }
+  syncPresetToggleStates();
 
   // Update display and LEDs
   Serial.printf("handlePreset: Changing to preset %d\n", preset);
@@ -1749,10 +1765,13 @@ String buildFullConfigJson() {
   json += ",\"bleMode\":\"";
   json += (systemConfig.bleMode == MIDI_USB_ONLY
                ? "USB"
-               : (systemConfig.bleMode == BLE_SERVER_ONLY
-                      ? "SERVER"
-                      : (systemConfig.bleMode == BLE_DUAL_MODE ? "DUAL"
-                                                               : "CLIENT")));
+               : (systemConfig.bleMode == MIDI_USB_DEVICE
+                      ? "USB_DAW"
+                      : (systemConfig.bleMode == BLE_SERVER_ONLY
+                             ? "SERVER"
+                             : (systemConfig.bleMode == BLE_DUAL_MODE
+                                    ? "DUAL"
+                                    : "CLIENT"))));
   json += "\",\"brightness\":";
   json += String(ledBrightnessOn);
   json += ",\"brightnessDim\":";
@@ -2070,7 +2089,7 @@ bool applyConfigJson(JsonObject doc) {
     configLastModified[31] = '\0';
   }
 
-  // v1.5.2: Parse preset count
+  // v1.5.2: Parse preset count and active preset
   if (doc.containsKey("presetCount")) {
     presetCount = doc["presetCount"] | 4;
     if (presetCount < 1)
@@ -2078,10 +2097,23 @@ bool applyConfigJson(JsonObject doc) {
     if (presetCount > CHOCO_MAX_PRESETS)
       presetCount = CHOCO_MAX_PRESETS;
   }
+  if (doc.containsKey("currentPreset")) {
+    currentPreset = constrain((int)(doc["currentPreset"] | 0), 0,
+                              max(0, presetCount - 1));
+  }
 
   // Process Presets
   JsonArray presets = doc["presets"];
   if (!presets.isNull()) {
+    // Cleanly reset all button slots before populating from JSON
+    for (int p = 0; p < CHOCO_MAX_PRESETS; p++) {
+      for (int b = 0; b < MAX_BUTTONS; b++) {
+        memset(&buttonConfigs[p][b], 0, sizeof(ButtonConfig));
+        snprintf(buttonConfigs[p][b].name, sizeof(buttonConfigs[p][b].name),
+                 "B%d", b + 1);
+      }
+    }
+
     for (int p = 0; p < (int)presets.size() && p < 4; p++) {
       JsonObject pObj = presets[p];
       if (pObj.containsKey("name")) {
@@ -2097,6 +2129,9 @@ bool applyConfigJson(JsonObject doc) {
           presetLedModes[p] = PRESET_LED_HYBRID;
         else
           presetLedModes[p] = PRESET_LED_NORMAL;
+      } else {
+        // Editor strips "NORMAL" on optimized export — default omitted field to NORMAL
+        presetLedModes[p] = PRESET_LED_NORMAL;
       }
 
       if (pObj.containsKey("syncMode")) {
@@ -2110,6 +2145,9 @@ bool applyConfigJson(JsonObject doc) {
       } else if (pObj.containsKey("syncSpm")) {
         // Legacy support: syncSpm boolean
         presetSyncMode[p] = (pObj["syncSpm"] | false) ? SYNC_SPM : SYNC_NONE;
+      } else {
+        // Editor strips "NONE" on optimized export — default omitted field to NONE
+        presetSyncMode[p] = SYNC_NONE;
       }
 
       // Buttons
@@ -2239,8 +2277,12 @@ bool applyConfigJson(JsonObject doc) {
         systemConfig.bleMode = BLE_SERVER_ONLY;
       else if (bm == "DUAL")
         systemConfig.bleMode = BLE_DUAL_MODE;
-      else if (bm == "USB")
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+      else if (bm == "USB" || bm == "USB_HOST")
         systemConfig.bleMode = MIDI_USB_ONLY;
+      else if (bm == "USB_DAW" || bm == "USB_DEVICE")
+        systemConfig.bleMode = MIDI_USB_DEVICE;
+#endif
       else
         systemConfig.bleMode = BLE_CLIENT_ONLY;
     }
@@ -2466,15 +2508,14 @@ bool applyConfigJson(JsonObject doc) {
     } // End oled
 
     // Global Special Actions (v1.5.2: optimized format with index field)
-    // Support both sys["globalSpecialActions"] and root doc["globalSpecialActions"]
+    // Always reset first because optimized exports omit globalSpecialActions when all are disabled!
+    for (int i = 0; i < MAX_BUTTONS; i++) {
+      globalSpecialActions[i].hasCombo = false;
+    }
     JsonArray gsaArr = sys.containsKey("globalSpecialActions")
                            ? sys["globalSpecialActions"].as<JsonArray>()
                            : doc["globalSpecialActions"].as<JsonArray>();
     if (!gsaArr.isNull()) {
-      // Reset all global special actions to disabled state first
-      for (int i = 0; i < MAX_BUTTONS; i++) {
-        globalSpecialActions[i].hasCombo = false;
-      }
       // Apply only the enabled actions from the config (may have index field)
       for (int i = 0; i < (int)gsaArr.size(); i++) {
         JsonObject gsaObj = gsaArr[i];
@@ -2536,13 +2577,13 @@ bool applyConfigJson(JsonObject doc) {
   } // End sys
 
   // Analog Inputs (v1.5.2: optimized format with index field)
-  // Reset all analog inputs first, then apply only the enabled ones
+  // Always reset all 16 slots using clean C++ struct defaults (preserving maxVal=4095, ledIndex=-1, emaAlpha=0.05)
+  for (int i = 0; i < MAX_ANALOG_INPUTS; i++) {
+    analogInputs[i] = AnalogInputConfig();
+    snprintf(analogInputs[i].name, sizeof(analogInputs[i].name), "A%d", i + 1);
+  }
   JsonArray analogs = doc["analogInputs"];
   if (!analogs.isNull()) {
-    // Reset all analog inputs to disabled state first
-    for (int i = 0; i < MAX_ANALOG_INPUTS; i++) {
-      analogInputs[i].enabled = false;
-    }
     // Apply only the enabled inputs from the config (may have index field)
     for (int i = 0; i < (int)analogs.size(); i++) {
       JsonObject aObj = analogs[i];
@@ -2659,7 +2700,11 @@ bool applyConfigJson(JsonObject doc) {
           amsg.minInput = amObj["inMin"] | 0;
           amsg.maxInput = amObj["inMax"] | 100;
           amsg.minOut = amObj["min"] | 0;
-          amsg.maxOut = amObj["max"] | 127;
+          amsg.maxOut =
+              amObj["max"] | (amsg.type == SYSEX_SCROLL ? 100 : 127);
+          if (amsg.type == SYSEX_SCROLL && amsg.maxOut > 100) {
+            amsg.maxOut = 100;
+          }
           Serial.printf("AIN[%d] Msg[%d]: type='%s' -> %d, data1=%d\n", idx,
                         acfg.messageCount, typeStr.c_str(), amsg.type,
                         amsg.data1);
@@ -2669,13 +2714,16 @@ bool applyConfigJson(JsonObject doc) {
     }
   }
 
+  syncPresetToggleStates();
   return true;
 }
 
 bool processConfigChunk(const String &jsonStr, int chunkNum) {
   // Parse and apply JSON config (same logic as multipart upload handler)
-  Serial.printf("processConfigChunk: Parsing %d bytes...\n", jsonStr.length());
-  Serial.printf("Free heap before parse: %d\n", ESP.getFreeHeap());
+  Serial.printf("processConfigChunk: Parsing %u bytes...\n",
+                (unsigned int)jsonStr.length());
+  Serial.printf("Free heap before parse: %lu\n",
+                (unsigned long)ESP.getFreeHeap());
 
   DeserializationError error;
 
@@ -2709,7 +2757,8 @@ bool processConfigChunk(const String &jsonStr, int chunkNum) {
   if (!error) return applyConfigJson(doc.as<JsonObject>());
 #endif
 
-  Serial.printf("Free heap after parse: %d\n", ESP.getFreeHeap());
+  Serial.printf("Free heap after parse: %lu\n",
+                (unsigned long)ESP.getFreeHeap());
 
   if (error) {
     Serial.printf("JSON parse error: %s\n", error.c_str());
@@ -2763,6 +2812,7 @@ void handleSerialConfig() {
         int preset = serialBuffer.substring(11).toInt();
         if (preset >= 0 && preset < CHOCO_MAX_PRESETS) {
           currentPreset = preset;
+          syncPresetToggleStates();
           usbMidiLedUpdatePending = true;
           displayOLED();
           updateLeds();
@@ -2793,7 +2843,8 @@ void handleSerialConfig() {
         }
         uploadBufferLen = 0;
         memset(uploadBuffer, 0, sizeof(uploadBuffer));
-        Serial.printf("READY (Heap: %d)\n", ESP.getFreeHeap());
+        Serial.printf("READY (Heap: %lu)\n",
+                      (unsigned long)ESP.getFreeHeap());
       }
       // PAUSE_SCAN - Stop BLE scanning for reliable serial transfer
       else if (serialBuffer == "PAUSE_SCAN") {
@@ -2830,27 +2881,14 @@ void handleSerialConfig() {
       // SET_CONFIG_END - Parse and save the received config
       else if (serialBuffer == "SET_CONFIG_END") {
         uploadBuffer[uploadBufferLen] = '\0';
-        Serial.printf("Parsing %d bytes of config...\n", uploadBufferLen);
-        Serial.printf("Free heap before cleanup: %d\n", ESP.getFreeHeap());
-
-        // Clear existing config arrays to free memory before parsing
-        // This returns ~10KB+ of RAM consumed by loaded config
-        for (int p = 0; p < CHOCO_MAX_PRESETS; p++) {
-          for (int b = 0; b < MAX_BUTTONS; b++) {
-            memset(&buttonConfigs[p][b], 0, sizeof(ButtonConfig));
-          }
-        }
-        for (int i = 0; i < MAX_ANALOG_INPUTS; i++) {
-          memset(&analogInputs[i], 0, sizeof(AnalogInputConfig));
-        }
-        for (int i = 0; i < MAX_BUTTONS; i++) {
-          globalSpecialActions[i].hasCombo = false;
-        }
-
-        Serial.printf("Free heap after cleanup: %d\n", ESP.getFreeHeap());
+        Serial.printf("Parsing %u bytes of config...\n",
+                      (unsigned int)uploadBufferLen);
+        Serial.printf("Free heap before parse: %lu\n",
+                      (unsigned long)ESP.getFreeHeap());
 
         // Try to use PSRAM for JSON parsing if available (ESP32-S3 with PSRAM)
         DeserializationError error;
+        bool bleDeinitializedForParse = false;
 
 #ifdef BOARD_HAS_PSRAM
         // Use PSRAM if available at runtime, otherwise fall back to internal heap
@@ -2867,77 +2905,74 @@ void handleSerialConfig() {
           BasicJsonDocument<SpiRamAllocator> doc(65536); // 64KB in PSRAM
           error = deserializeJson(doc, uploadBuffer);
           Serial.println("Using PSRAM for JSON parsing");
-          Serial.printf("JSON doc memory: %d bytes\n", doc.memoryUsage());
+          Serial.printf("JSON doc memory: %u bytes\n",
+                        (unsigned int)doc.memoryUsage());
           if (!error) {
             applyConfigJson(doc.as<JsonObject>());
           }
         } else {
           Serial.println("PSRAM not detected at runtime, using internal RAM for JSON parsing...");
           if (BLEDevice::getInitialized()) {
-            BLEDevice::deinit(true);
+            BLEDevice::deinit(false);
+            bleDeinitializedForParse = true;
             delay(100);
           }
           DynamicJsonDocument doc(32768);
           error = deserializeJson(doc, uploadBuffer);
-          Serial.printf("JSON doc memory: %d bytes\n", doc.memoryUsage());
+          Serial.printf("JSON doc memory: %u bytes\n",
+                        (unsigned int)doc.memoryUsage());
           if (!error) {
             applyConfigJson(doc.as<JsonObject>());
           }
         }
 #else
         // MEMORY OPTIMIZATION FOR ESP32 CLASSIC:
-        // BLE consumes huge amount of RAM (30KB+). When parsing large JSON,
-        // we often run out of heap (NoMemory).
-        // Solution: Temporarily de-initialize BLE to free RAM.
-        // We are going to reboot anyway if valid, or we can restart BLE if
-        // invalid.
-
-        Serial.println("Releasing BLE memory for JSON parsing...");
-        BLEDevice::deinit(true);
-        delay(200); // Allow time for memory to be freed
+        // Temporarily de-initialize BLE (without permanently releasing controller memory)
+        // so BLE can cleanly recover if JSON parsing fails.
+        if (BLEDevice::getInitialized()) {
+          Serial.println("Releasing BLE memory for JSON parsing...");
+          BLEDevice::deinit(false);
+          bleDeinitializedForParse = true;
+          delay(200);
+        }
 
         // ZERO-COPY IN-PLACE PARSING
-        // By passing the mutable char* buffer, ArduinoJson modifies strings
-        // in-place. This drastically reduces memory usage.
         size_t largestBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-        Serial.printf("Largest free block: %d bytes\n", largestBlock);
+        Serial.printf("Largest free block: %u bytes\n",
+                      (unsigned int)largestBlock);
 
-        // For in-place parsing, we need memory for the JSON tree structure
-        // Use largest available block minus margin for safety
-        size_t docSize = largestBlock - 1024; // Leave 1KB margin
-        // If we have plenty of RAM (after freeing BLE), cap it reasonably
+        size_t docSize = (largestBlock > 2048) ? (largestBlock - 1024) : 1024;
         if (docSize > 32768)
-          docSize = 32768; // Cap at 32KB (should be plenty for 8KB JSON)
+          docSize = 32768;
 
         DynamicJsonDocument doc(docSize);
-        Serial.printf("Allocated DynamicJsonDocument(%d), heap now: %d\n",
-                      docSize, ESP.getFreeHeap());
+        Serial.printf("Allocated DynamicJsonDocument(%u), heap now: %lu\n",
+                      (unsigned int)docSize, (unsigned long)ESP.getFreeHeap());
 
-        // Pass mutable buffer for zero-copy/in-place parsing
         error = deserializeJson(doc, uploadBuffer);
         Serial.println("Using zero-copy in-place JSON parsing");
-        Serial.printf("JSON doc memory: %d bytes\n", doc.memoryUsage());
+        Serial.printf("JSON doc memory: %u bytes\n",
+                      (unsigned int)doc.memoryUsage());
         if (!error) {
           applyConfigJson(doc.as<JsonObject>());
         }
 #endif
 
-        Serial.printf("Free heap after parse: %d\n", ESP.getFreeHeap());
+        Serial.printf("Free heap after parse: %lu\n",
+                      (unsigned long)ESP.getFreeHeap());
 
         if (error) {
           Serial.print("JSON_ERROR:");
           Serial.println(error.c_str());
 
-#ifndef BOARD_HAS_PSRAM
-          // If we failed and are on Classic ESP32, we killed BLE.
-          // We must restart it to keep device functional without reboot.
-          Serial.println("Parsing failed. Restoring BLE...");
-          setup_ble_midi();
-          if (systemConfig.bleMode == BLE_CLIENT_ONLY ||
-              systemConfig.bleMode == BLE_DUAL_MODE) {
-            doScan = true; // Will prompt loop to scan
+          if (bleDeinitializedForParse && !isUsbMode(systemConfig.bleMode)) {
+            Serial.println("Parsing failed. Restoring BLE...");
+            setup_ble_midi();
+            if (systemConfig.bleMode == BLE_CLIENT_ONLY ||
+                systemConfig.bleMode == BLE_DUAL_MODE) {
+              doScan = true;
+            }
           }
-#endif
         } else {
           extern void resolveDisplayPinConflicts();
           resolveDisplayPinConflicts();
@@ -3137,6 +3172,7 @@ void handleBtSerialConfig() {
         int preset = btSerialBuffer.substring(11).toInt();
         if (preset >= 0 && preset < CHOCO_MAX_PRESETS) {
           currentPreset = preset;
+          syncPresetToggleStates();
           usbMidiLedUpdatePending = true;
           displayOLED();
           updateLeds();
@@ -3167,7 +3203,8 @@ void handleBtSerialConfig() {
           uploadBufferLen += chunkLen;
           SerialBT.print("CHUNK_OK:");
           SerialBT.println(uploadBufferLen);
-          Serial.printf("BT: Chunk received, total: %d\n", uploadBufferLen);
+          Serial.printf("BT: Chunk received, total: %u\n",
+                        (unsigned int)uploadBufferLen);
         } else {
           SerialBT.println("CHUNK_ERROR:Buffer full");
           Serial.println("BT: Buffer full!");
@@ -3176,8 +3213,10 @@ void handleBtSerialConfig() {
       // SET_CONFIG_END - Parse and save the received config
       else if (btSerialBuffer == "SET_CONFIG_END") {
         uploadBuffer[uploadBufferLen] = '\0';
-        Serial.printf("BT: Parsing %d bytes of config...\n", uploadBufferLen);
-        Serial.printf("BT: Free heap before parse: %d\n", ESP.getFreeHeap());
+        Serial.printf("BT: Parsing %u bytes of config...\n",
+                      (unsigned int)uploadBufferLen);
+        Serial.printf("BT: Free heap before parse: %lu\n",
+                      (unsigned long)ESP.getFreeHeap());
         yield(); // Feed watchdog before parsing
 
         // Use zero-copy in-place parsing - ArduinoJson modifies buffer directly
@@ -3185,8 +3224,10 @@ void handleBtSerialConfig() {
         DeserializationError error = deserializeJson(doc, uploadBuffer);
         yield(); // Feed watchdog after parsing
 
-        Serial.printf("BT: Free heap after parse: %d\n", ESP.getFreeHeap());
-        Serial.printf("BT: JSON doc memory: %d bytes\n", doc.memoryUsage());
+        Serial.printf("BT: Free heap after parse: %lu\n",
+                      (unsigned long)ESP.getFreeHeap());
+        Serial.printf("BT: JSON doc memory: %u bytes\n",
+                      (unsigned int)doc.memoryUsage());
 
         if (error) {
           SerialBT.print("JSON_ERROR:");
@@ -3194,17 +3235,20 @@ void handleBtSerialConfig() {
           Serial.printf("BT: JSON error: %s\n", error.c_str());
         } else {
           applyConfigJson(doc.as<JsonObject>());
+          extern void resolveDisplayPinConflicts();
+          resolveDisplayPinConflicts();
 
           savePresets();
           saveSystemSettings();
           saveAnalogInputs();
+          setupAnalogInputs();
+          syncPresetToggleStates();
 
           // Reinitialize display
           initDisplayHardware();
           displayOLED();
           updateLeds();
 
-          currentPreset = 0;
           SerialBT.println("SAVE_OK");
           Serial.println("BT: Config saved successfully!");
         }

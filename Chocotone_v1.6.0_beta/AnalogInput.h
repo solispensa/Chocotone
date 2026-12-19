@@ -35,7 +35,11 @@ struct AnalogInputConfig {
   // Configuration (saved to SPIFFS)
   bool enabled = false;
   AnalogInputSource source = AIN_SOURCE_GPIO;
-  uint8_t pin = 34;     // GPIO or Mux channel
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  uint8_t pin = 4;      // Default safe ADC1 pin on ESP32-S3 (GPIO 34 is reserved Flash/PSRAM!)
+#else
+  uint8_t pin = 34;     // GPIO or Mux channel (Classic ESP32 ADC1)
+#endif
   char name[11] = "A1"; // Short name
 
   // Mode & Parameters
@@ -97,6 +101,7 @@ void startCalibration(uint8_t index);
 void stopCalibration(uint8_t index);
 uint16_t readOversampled(uint8_t pin);
 bool readMuxDigital(uint8_t channel);
+bool isValidAdcPin(uint8_t pin);
 
 // External array declaration
 extern AnalogInputConfig analogInputs[MAX_ANALOG_INPUTS];

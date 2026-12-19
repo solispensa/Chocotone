@@ -15,10 +15,10 @@ Two hardware variants are available depending on your use case:
 | Qty | Component | Specification | Example Part | Approx. Cost |
 |-----|-----------|---------------|--------------|--------------|
 | 1 | ESP32 Development Board | ESP32 or ESP32-S3 (for Native USB) | ESP32-DevKitC, ESP32-S3-DevKit-1 | $5-15 |
-| 1 | Display | 128x64 OLED (I2C) or 128x128 TFT (SPI) | 0.96" OLED or 1.44" TFT | $3-8 |
+| 1 | Display | 128x64 OLED (I2C) or 128x128 / 128x160 TFT (SPI) | 0.96" OLED or 1.44" / 1.8" TFT | $3-8 |
 | 1 | Rotary Encoder | EC11 type with push button | EC11 Encoder | $1-2 |
-| 8 | Tactile Buttons | 6x6mm or 12x12mm momentary | Standard tactile switches | $2-4 |
-| 8 | NeoPixel LEDs | WS2812B individual or strip | WS2812B LED Strip/Ring | $3-8 |
+| 4–16 | Tactile Buttons | 6x6mm or 12x12mm momentary (8 standard) | Standard tactile switches | $2-6 |
+| 4–16 | NeoPixel LEDs | WS2812B individual or strip (8 standard) | WS2812B LED Strip/Ring | $3-8 |
 | - | Analog Inputs | Pots, Expression Pedals, FSR, Piezo | 10k Linear Pot, FSR402 | $2-15 |
 | 2 | 100kΩ Resistors | 1/4W, voltage divider | For battery monitoring (ESP32-S3) | $0.50 |
 | 2 | 10kΩ Resistors | 1/4W | For GPIO 34/35 pull-ups (ESP32) | $0.50 |
@@ -79,11 +79,11 @@ Two hardware variants are available depending on your use case:
 - Driver IC: SSD1306
 - Operating Voltage: 3.3V
 
-**TFT Color Display (SPI) - v1.5:**
-- Size: 1.44" or 1.77" (128x128 pixels)
-- Interface: SPI (MOSI, SCLK, CS, DC, RST)
+**TFT Color Display (SPI) - v1.5 / v1.6 Studio HUD:**
+- Size: 1.44" (`128x128` pixels) or 1.8" (`128x160` pixels)
+- Interface: SPI (`MOSI`, `SCLK`, `CS`, `DC`, `RST`, `LED`)
 - Driver IC: ST7735
-- Features: Shows color-coded strips for each preset and button state.
+- Features: Supports the v1.6 **Modern Studio HUD** with Filled Color Pill Cards for live active/bypass state, analog progress bars, 8 built-in `Adafruit_GFX` fonts, and battery `%` readout.
 
 ### Rotary Encoder (EC11)
 
@@ -157,7 +157,7 @@ Two hardware variants are available depending on your use case:
 
 ### ESP32 Pin Definitions
 
-From `Chocotone/Config.h`:
+From `Chocotone_v1.6.0_beta/Config.h` (Classic ESP32 defaults; see [WIRING.md](WIRING.md) for ESP32-S3 defaults):
 
 ```cpp
 // Display (I2C)
@@ -169,17 +169,19 @@ From `Chocotone/Config.h`:
 #define ENCODER_B_PIN 19
 #define ENCODER_BUTTON_PIN 23
 
-// NeoPixels
-#define NEOPIXEL_PIN 5
+// NeoPixels (Classic ESP32 = 15, ESP32-S3 = 48; configurable via Web Editor)
+#define NEOPIXEL_PIN 15
 ```
 
 ### Button Pin Array
 
-From `Chocotone/Globals.cpp`:
+From `Chocotone_v1.6.0_beta/Config.h` (supports 4–16 buttons):
 
 ```cpp
-int buttonPins[8] = {14, 27, 26, 25, 33, 32, 16, 17};
-// Button mapping: [B1, B2, B3, B4, B5, B6, B7, B8]
+// Classic ESP32 default 8-button mapping: [B1..B8]
+uint8_t buttonPins[8] = {14, 27, 26, 25, 33, 32, 16, 17};
+// ESP32-S3 default 8-button mapping: [B1..B8]
+uint8_t s3ButtonPins[8] = {38, 39, 40, 41, 42, 21, 8, 9};
 ```
 
 ### Pin Capabilities and Restrictions
@@ -247,13 +249,13 @@ For each button:
 
 **Desktop Variant (Tactile Buttons):**
 
-**Buttons 1-6 (GPIO 27, 14, 12, 13, 15, 2):**
+**Default 8 Buttons (Classic ESP32 — GPIO 14, 27, 26, 25, 33, 32, 16, 17):**
 ```
-One pin → ESP32 GPIO
+One pin → ESP32 GPIO (all 8 default pins support internal INPUT_PULLUP)
 Other pin → GND
 ```
 
-**Buttons 7-8 (GPIO 34, 35) - Pull-ups strongly recommended:**
+**Optional Input-Only Pins (Classic ESP32 GPIO 34, 35, 36, 39 — external pull-ups required if used for buttons):**
 ```
 One pin → ESP32 GPIO
 Other pin → GND
@@ -276,7 +278,7 @@ For GPIO 34/35, add 10kΩ pull-up to 3.3V as above.
 ```
 NeoPixel VCC → 5V rail
 NeoPixel GND → GND
-NeoPixel DIN → GPIO 5
+NeoPixel DIN → GPIO 15 (Classic ESP32) or GPIO 48 (ESP32-S3) — configurable in Web Editor
 ```
 
 **Optional:** Add 470Ω resistor between GPIO 5 and NeoPixel DIN for protection.

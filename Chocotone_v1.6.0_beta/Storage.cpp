@@ -142,7 +142,17 @@ void loadSystemSettings() {
   systemConfig.encoderB = prefs.getInt("s_encB", DEFAULT_ENCODER_B);
   systemConfig.encoderBtn = prefs.getInt("s_encBtn", DEFAULT_ENCODER_BTN);
   systemConfig.wifiOnAtBoot = prefs.getBool("s_wifiBoot", false);
-  systemConfig.bleMode = (BleMode)prefs.getUChar("s_bleMode", BLE_CLIENT_ONLY);
+  uint8_t rawMode = prefs.getUChar("s_bleMode", BLE_CLIENT_ONLY);
+  if (rawMode > MIDI_USB_DEVICE) {
+    rawMode = BLE_CLIENT_ONLY;
+  }
+#if !defined(CONFIG_IDF_TARGET_ESP32S3)
+  // Classic ESP32 has no USB OTG hardware; clamp USB modes to BLE Client
+  if (rawMode == MIDI_USB_ONLY || rawMode == MIDI_USB_DEVICE) {
+    rawMode = BLE_CLIENT_ONLY;
+  }
+#endif
+  systemConfig.bleMode = (BleMode)rawMode;
   systemConfig.ledsPerButton = prefs.getUChar("s_ledsPerBtn", 1);
 
   // Load ledMap or use defaults
@@ -518,6 +528,7 @@ void loadCurrentPresetIndex() {
   sysPrefs.begin("sys_cfg", true);
   currentPreset = sysPrefs.getInt("preset", 0);
   sysPrefs.end();
-  if (currentPreset < 0 || currentPreset > 3)
+  int maxIdx = max(1, min((int)CHOCO_MAX_PRESETS, presetCount)) - 1;
+  if (currentPreset < 0 || currentPreset > maxIdx)
     currentPreset = 0;
 }

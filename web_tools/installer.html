@@ -493,8 +493,8 @@
             <div style="margin-top:26px;padding:16px;background:rgba(140,129,223,0.08);border:1px solid rgba(140,129,223,0.35);border-radius:10px;text-align:center">
                 <div style="font-size:0.8rem;text-transform:uppercase;letter-spacing:1px;color:var(--cyan);font-weight:700;margin-bottom:6px">🎛️ Step 2: Configure Your Controller</div>
                 <p style="font-size:0.85rem;color:var(--mint);margin-bottom:12px">After flashing, open the matching Web Editor to configure your buttons, LEDs, Analog Inputs, and TFT Studio HUD:</p>
-                <a href="../chocotone_midi_editor_v1.6_beta.html" id="matching-editor-link" class="btn" style="background:var(--acc);color:#fff;font-size:0.95rem;padding:11px 22px">
-                    <span>✨</span> <span id="matching-editor-text">Open Chocotone Editor v1.6 Beta (Recommended)</span>
+                <a href="../chocotone_midi_editor.html" id="matching-editor-link" class="btn" style="background:var(--acc);color:#fff;font-size:0.95rem;padding:11px 22px">
+                    <span>✨</span> <span id="matching-editor-text">Open Chocotone MIDI Editor (v1.6)</span>
                 </a>
             </div>
         </div>
@@ -590,8 +590,8 @@
         <!-- FOOTER -->
         <footer class="footer">
             <p>
-                <a href="../chocotone_midi_editor_v1.6_beta.html" style="font-weight:700">🎛️ Editor v1.6 Beta (Recommended)</a> ·
-                <a href="../chocotone_midi_editor.html">📝 Editor v1.4</a> ·
+                <a href="../chocotone_midi_editor.html" style="font-weight:700">🎛️ Chocotone MIDI Editor (v1.6)</a> ·
+                <a href="../archive/chocotone_midi_editor_v1.4.html">📝 Legacy Editor v1.4</a> ·
                 <a href="../presentation.html">🎮 Virtual Chocotone</a> ·
                 <a href="https://github.com/solispensa/Chocotone" target="_blank">📦 GitHub</a>
             </p>
@@ -711,8 +711,8 @@
             const editorLink = document.getElementById('matching-editor-link');
             const editorText = document.getElementById('matching-editor-text');
             if (editorLink && editorText) {
-                editorLink.href = firmware?.editor || '../chocotone_midi_editor_v1.6_beta.html';
-                editorText.textContent = firmware?.editorLabel || `Open Chocotone Editor (v${version})`;
+                editorLink.href = firmware?.editor || '../chocotone_midi_editor.html';
+                editorText.textContent = firmware?.editorLabel || `Open Chocotone MIDI Editor (v${version})`;
             }
         }
 

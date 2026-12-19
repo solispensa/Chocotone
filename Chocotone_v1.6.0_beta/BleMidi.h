@@ -30,7 +30,9 @@ void requestPresetState();
 void applySpmStateToButtons();  // Apply received SPM state to button toggles
 void applyGp5StateToButtons();  // Apply received GP5 state to button toggles
 
-// Mode helpers
+// Mode & Connection helpers
+bool isMidiClientConnected();
+
 inline bool isBleClientEnabled() {
     return systemConfig.bleMode == BLE_CLIENT_ONLY || systemConfig.bleMode == BLE_DUAL_MODE;
 }

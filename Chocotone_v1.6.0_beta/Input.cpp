@@ -8,6 +8,7 @@
 #include "UI_Display.h"
 #include "WebInterface.h"
 #include <BLEDevice.h>
+#include <SPIFFS.h>
 
 // Debug logging helper - only prints when DEBUG_INPUT is defined
 #ifdef DEBUG_INPUT
@@ -74,11 +75,12 @@ void executeActionMessage(const ActionMessage &msg) {
       buttonConsumed[b] = true;     // BLOCK re-trigger until released
     }
     currentPreset = (currentPreset + 1) % max(1, presetCount);
+    syncPresetToggleStates();
     saveCurrentPresetIndex();
     displayOLED();
     usbMidiLedUpdatePending = true; // Allow LED update in USB MIDI mode
     updateLeds();
-    if (presetSyncMode[currentPreset] != SYNC_NONE && clientConnected)
+    if (presetSyncMode[currentPreset] != SYNC_NONE && isMidiClientConnected())
       requestPresetState();
     Serial.printf("PRESET UP → Preset %d\n", currentPreset);
     return;
@@ -92,11 +94,12 @@ void executeActionMessage(const ActionMessage &msg) {
       buttonConsumed[b] = true; // BLOCK re-trigger until released
     }
     currentPreset = (currentPreset - 1 + max(1, presetCount)) % max(1, presetCount);
+    syncPresetToggleStates();
     saveCurrentPresetIndex();
     displayOLED();
     usbMidiLedUpdatePending = true; // Allow LED update in USB MIDI mode
     updateLeds();
-    if (presetSyncMode[currentPreset] != SYNC_NONE && clientConnected)
+    if (presetSyncMode[currentPreset] != SYNC_NONE && isMidiClientConnected())
       requestPresetState();
     Serial.printf("PRESET DOWN → Preset %d\n", currentPreset);
     return;
@@ -112,12 +115,19 @@ void executeActionMessage(const ActionMessage &msg) {
       buttonComboChecked[b] = true;
       buttonConsumed[b] = true; // BLOCK re-trigger until released
     }
-    currentPreset = msg.type - PRESET_1;
+    {
+      int targetPreset = msg.type - PRESET_1;
+      if (targetPreset >= presetCount) {
+        targetPreset = max(0, presetCount - 1);
+      }
+      currentPreset = constrain(targetPreset, 0, CHOCO_MAX_PRESETS - 1);
+    }
+    syncPresetToggleStates();
     saveCurrentPresetIndex();
     displayOLED();
     usbMidiLedUpdatePending = true; // Allow LED update in USB MIDI mode
     updateLeds();
-    if (presetSyncMode[currentPreset] != SYNC_NONE && clientConnected)
+    if (presetSyncMode[currentPreset] != SYNC_NONE && isMidiClientConnected())
       requestPresetState();
     return;
 
@@ -149,7 +159,19 @@ void executeActionMessage(const ActionMessage &msg) {
       inTapTempoMode = false;
       displayMenu();
     } else {
-      // Exit menu without saving
+      // Exit menu without saving: revert any unsaved RAM edits
+      if (bleConfigMode) {
+        toggleBleConfigMode();
+      }
+      editMenuState = EDIT_NONE;
+      inSubMenu = false;
+      factoryResetConfirm = false;
+      bleModeChanged = false;
+      loadSystemSettings();
+      loadPresets();
+      loadAnalogInputs();
+      setupAnalogInputs();
+      syncPresetToggleStates();
       currentMode = 0;
       safeDisplayOLED();
       updateLeds();
@@ -342,15 +364,16 @@ void loop_presetMode() {
             if (isSelectionButton) {
               presetSelectionState[currentPreset] = i;
             } else if (config.ledMode == LED_TOGGLE) {
-              // For sync presets (SPM/GP5), don't toggle here - wait for device
-              // response For non-sync presets, toggle immediately as before
-              if (presetSyncMode[currentPreset] == SYNC_NONE) {
+              // For sync presets (SPM/GP5) while connected, wait for device
+              // response (or 2ND_PRESS toggle); when disconnected, toggle locally
+              if (presetSyncMode[currentPreset] == SYNC_NONE ||
+                  !isMidiClientConnected()) {
                 ledToggleState[i] = !ledToggleState[i];
               }
             }
-            // Only update LEDs immediately if NOT in sync mode
-            // In sync mode, LEDs are updated when device response arrives
-            if (presetSyncMode[currentPreset] == SYNC_NONE) {
+            // Only update LEDs immediately if NOT in active sync mode
+            if (presetSyncMode[currentPreset] == SYNC_NONE ||
+                !isMidiClientConnected()) {
               updateLeds();
             }
           }
@@ -379,11 +402,13 @@ void loop_presetMode() {
                        partnerConfig.inSelectionGroup)) {
                     presetSelectionState[currentPreset] = partner;
                   } else if (partnerConfig.ledMode == LED_TOGGLE) {
-                    if (presetSyncMode[currentPreset] == SYNC_NONE)
+                    if (presetSyncMode[currentPreset] == SYNC_NONE ||
+                        !isMidiClientConnected())
                       ledToggleState[partner] = !ledToggleState[partner];
                   }
-                  // Only update LEDs immediately if NOT in sync mode
-                  if (presetSyncMode[currentPreset] == SYNC_NONE) {
+                  // Only update LEDs immediately if NOT in active sync mode
+                  if (presetSyncMode[currentPreset] == SYNC_NONE ||
+                      !isMidiClientConnected()) {
                     updateLeds();
                   }
                 }
@@ -609,11 +634,10 @@ void loop_presetMode() {
               }
 
               if (actionExecuted) {
-                // GP5 Sync Request
+                // GP5 Sync Request (non-blocking deferred request)
                 if (presetSyncMode[currentPreset] == SYNC_GP5 &&
-                    clientConnected) {
-                  delay(100);
-                  requestPresetState();
+                    isMidiClientConnected()) {
+                  deferredStateRequest = true;
                 }
 
                 // Toggle Alternate State (only once per press)
@@ -713,7 +737,8 @@ void loop_presetMode() {
                       if (isSelectionButton) {
                         presetSelectionState[currentPreset] = i;
                       } else if (config.ledMode == LED_TOGGLE) {
-                        if (presetSyncMode[currentPreset] == SYNC_NONE) {
+                        if (presetSyncMode[currentPreset] == SYNC_NONE ||
+                            !isMidiClientConnected()) {
                           ledToggleState[i] = !ledToggleState[i];
                         }
                       }
@@ -736,14 +761,14 @@ void loop_presetMode() {
               }
 
               if (actionExecuted) {
-                // GP5 Sync: Request state after any button action
+                // GP5 Sync: Request state after any button action (non-blocking)
                 if (presetSyncMode[currentPreset] == SYNC_GP5 &&
-                    clientConnected) {
-                  delay(100);
-                  requestPresetState();
+                    isMidiClientConnected()) {
+                  deferredStateRequest = true;
                 }
-                // Update LEDs only if NOT in sync mode
-                if (presetSyncMode[currentPreset] == SYNC_NONE) {
+                // Update LEDs only if NOT in active sync mode
+                if (presetSyncMode[currentPreset] == SYNC_NONE ||
+                    !isMidiClientConnected()) {
                   updateLeds();
                 }
 
@@ -895,10 +920,10 @@ void loop_presetMode() {
 
             executeActionMessage(*longPress);
 
-            // GP5 Sync: Request state after any button action
-            if (presetSyncMode[currentPreset] == SYNC_GP5 && clientConnected) {
-              delay(100);
-              requestPresetState();
+            // GP5 Sync: Request state after any button action (non-blocking)
+            if (presetSyncMode[currentPreset] == SYNC_GP5 &&
+                isMidiClientConnected()) {
+              deferredStateRequest = true;
             }
 
             buttonHoldFired[i] = true;
@@ -969,10 +994,19 @@ void loop_menuMode() {
           if (msg.action == ACTION_PRESS) {
             switch (msg.type) {
             case MENU_TOGGLE:
-              // Exit edit mode if active, then exit menu
-              if (editMenuState != EDIT_NONE) {
-                editMenuState = EDIT_NONE;
+              // Exit edit mode / menu without saving and revert unsaved RAM edits
+              if (bleConfigMode) {
+                toggleBleConfigMode();
               }
+              editMenuState = EDIT_NONE;
+              inSubMenu = false;
+              factoryResetConfirm = false;
+              bleModeChanged = false;
+              loadSystemSettings();
+              loadPresets();
+              loadAnalogInputs();
+              setupAnalogInputs();
+              syncPresetToggleStates();
               currentMode = 0;
               safeDisplayOLED();
               updateLeds();
@@ -1076,13 +1110,21 @@ void handleMenuSelection() {
   // Handle Factory Reset confirmation first
   if (factoryResetConfirm) {
     if (editingValue == 0) {
-      // User selected "Yes, Reset"
+      // User selected "Yes, Reset": wipe ALL NVS namespaces AND SPIFFS preset/analog binaries
       systemPrefs.begin("midi_presets", false);
       systemPrefs.clear();
       systemPrefs.end();
       systemPrefs.begin("midi_system", false);
       systemPrefs.clear();
       systemPrefs.end();
+      systemPrefs.begin("sys_cfg", false);
+      systemPrefs.clear();
+      systemPrefs.end();
+      if (SPIFFS.begin(true)) {
+        SPIFFS.remove("/presets.bin");
+        SPIFFS.remove("/analog_inputs.bin");
+      }
+      delay(100);
       ESP.restart();
     } else {
       // User selected "No, Go Back"
@@ -1103,11 +1145,25 @@ void handleMenuSelection() {
         delay(500);
         ESP.restart();
       }
+      setupAnalogInputs();
+      syncPresetToggleStates();
       currentMode = 0;
       safeDisplayOLED();
       updateLeds();
       return; // Exit function to prevent displayMenu() at end
-    case 1:   // Exit without Saving
+    case 1:   // Exit without Saving: revert any unsaved RAM edits
+      if (bleConfigMode) {
+        toggleBleConfigMode();
+      }
+      editMenuState = EDIT_NONE;
+      inSubMenu = false;
+      factoryResetConfirm = false;
+      bleModeChanged = false;
+      loadSystemSettings();
+      loadPresets();
+      loadAnalogInputs();
+      setupAnalogInputs();
+      syncPresetToggleStates();
       currentMode = 0;
       safeDisplayOLED();
       updateLeds();
@@ -1190,7 +1246,7 @@ void handleMenuSelection() {
       systemConfig.wifiOnAtBoot = !systemConfig.wifiOnAtBoot;
       displayMenu();
       break;
-    case 12: // MIDI Mode - cycles: CLIENT → SERVER → DUAL → USB → EDIT → CLIENT
+    case 12: // MIDI Mode - cycles: CLIENT → SERVER → DUAL → USB HOST → USB DAW → EDIT → CLIENT
       if (bleConfigMode) {
         // Currently in EDIT mode, go to CLIENT
         toggleBleConfigMode(); // Turn off config mode
@@ -1204,15 +1260,24 @@ void handleMenuSelection() {
         bleModeChanged = true;
       } else if (systemConfig.bleMode == BLE_DUAL_MODE) {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-        // ESP32-S3: Add USB MIDI option
+        // ESP32-S3: Direct USB-C Host -> Pedal (Pocket Master / GP-5)
         systemConfig.bleMode = MIDI_USB_ONLY;
         bleModeChanged = true;
 #else
-        // Non-S3: Skip USB mode, go to EDIT
+        // Non-S3: Skip USB modes, go to EDIT
         toggleBleConfigMode(); // Turn on config mode
 #endif
       } else if (systemConfig.bleMode == MIDI_USB_ONLY) {
-        // From USB mode: only enter BLE EDIT mode if BLE was already initialized at boot;
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+        // ESP32-S3: USB MIDI Device -> Computer / DAW
+        systemConfig.bleMode = MIDI_USB_DEVICE;
+        bleModeChanged = true;
+#else
+        systemConfig.bleMode = BLE_CLIENT_ONLY;
+        bleModeChanged = true;
+#endif
+      } else if (systemConfig.bleMode == MIDI_USB_DEVICE) {
+        // From USB modes: only enter BLE EDIT mode if BLE was already initialized at boot;
         // otherwise cycle directly to CLIENT mode (which will initialize BLE after Save & Exit reboot)
         if (BLEDevice::getInitialized()) {
           toggleBleConfigMode();
@@ -1510,7 +1575,19 @@ void handleEditMenuInput(int direction, bool enter) {
       } else {
         // Confirm
         if (editFieldIndex == 0) {
-          m.type = (MidiCommandType)editingValue;
+          MidiCommandType newType = (MidiCommandType)editingValue;
+          if (newType == SYSEX_SCROLL && m.type != SYSEX_SCROLL) {
+            if (m.data1 == 0 || m.data1 > 7)
+              m.data1 = 1; // Default to Pitch High
+            if (m.maxOut == 0 || m.maxOut > 100)
+              m.maxOut = 100;
+            if (m.minOut > 100)
+              m.minOut = 0;
+          } else if (newType != SYSEX_SCROLL && m.type == SYSEX_SCROLL) {
+            if (m.maxOut == 100)
+              m.maxOut = 127;
+          }
+          m.type = newType;
           // If type changed to/from SYSEX_SCROLL, reset field index
           editFieldIndex = 0;
         } else if (isSysexScroll) {
@@ -1589,7 +1666,8 @@ void handleEncoderButtonPress() {
         sendDelayTime(constrain((int)finalDelayMs, 0, 1000));
 
         // Send BPM to GP5 via CC 118 (if in GP5 sync mode and connected)
-        if (presetSyncMode[currentPreset] == SYNC_GP5 && clientConnected) {
+        if (presetSyncMode[currentPreset] == SYNC_GP5 &&
+            isMidiClientConnected()) {
           // CC 118 value: BPM mapped to 0-127
           uint8_t bpmValue =
               constrain((int)currentBPM - 40, 0, 127); // GP5 range: 40-167 BPM
@@ -1615,18 +1693,13 @@ void handleEncoderButtonPress() {
           displayMenu();
         } else {
           currentPreset = (currentPreset + 1) % max(1, presetCount);
-          // Only reset LED states if NOT in GP5 sync mode
-          // GP5 sync will provide correct states via requestPresetState()
-          if (presetSyncMode[currentPreset] != SYNC_GP5) {
-            for (int j = 0; j < MAX_BUTTONS; j++) {
-              ledToggleState[j] = false;
-            }
-          }
+          syncPresetToggleStates();
           saveCurrentPresetIndex();
           displayOLED();
           usbMidiLedUpdatePending = true; // Allow LED update in USB MIDI mode
           updateLeds();
-          if (presetSyncMode[currentPreset] != SYNC_NONE && clientConnected)
+          if (presetSyncMode[currentPreset] != SYNC_NONE &&
+              isMidiClientConnected())
             requestPresetState();
         }
       }
